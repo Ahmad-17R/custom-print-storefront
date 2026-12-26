@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, Btn, SearchInput, Badge } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -25,8 +25,8 @@ function Modal({ shift, onClose, onSaved }: { shift: Shift | null; onClose: () =
       if (shift) await api.patch(`/shifts/${shift.id}`, { name: name.trim(), startTime, endTime, isActive })
       else       await api.post('/shifts', { name: name.trim(), startTime, endTime, isActive })
       onSaved(); onClose()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed')
+    } catch (e) {
+      setErr(errorText(e, 'Failed'))
     } finally { setSaving(false) }
   }
 

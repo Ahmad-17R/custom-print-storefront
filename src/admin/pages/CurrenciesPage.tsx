@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid, Btn } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -23,7 +23,7 @@ function Modal({ item, onClose, onSaved }: { item: Partial<Currency> | null; onC
       if (item?.id) await api.patch(`/currencies/${item.id}`, { name, symbol, isActive })
       else          await api.post('/currencies', { code, name, symbol, isActive })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e?.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 

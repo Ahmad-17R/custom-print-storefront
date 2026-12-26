@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, Btn, SearchInput, Badge, StatCard, StatGrid } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { today } from '../lib/date'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -46,8 +46,8 @@ function Modal({ apr, employees, onClose, onSaved }: { apr: Appraisal | null; em
       if (isNew) await api.post('/appraisals', body)
       else       await api.patch(`/appraisals/${apr.id}`, body)
       onSaved(); onClose()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed')
+    } catch (e) {
+      setErr(errorText(e, 'Failed'))
     } finally { setSaving(false) }
   }
 

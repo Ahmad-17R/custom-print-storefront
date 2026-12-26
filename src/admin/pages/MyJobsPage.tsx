@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { AdminLayout, Badge, StatCard, StatGrid } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { useAuth } from '../lib/AuthContext'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -43,7 +43,7 @@ function JobCard({ job, materials, onChanged }: { job: MyJob; materials: Materia
   const advance = async (next: string) => {
     setAdvBusy(true)
     try { await api.patch(`/production/my-jobs/${job.id}`, { source: job.source, status: next }); onChanged() }
-    catch (e: any) { alert(e?.message ?? 'Could not update') } finally { setAdvBusy(false) }
+    catch (e) { alert(errorText(e, 'Could not update')) } finally { setAdvBusy(false) }
   }
   const addMat = async () => {
     if (!mName.trim()) return
@@ -51,7 +51,7 @@ function JobCard({ job, materials, onChanged }: { job: MyJob; materials: Materia
     try {
       await api.post(`/production/my-jobs/${job.id}/materials`, { source: job.source, name: mName.trim(), materialId: mId || undefined, quantity: parseFloat(mQty) || 1 })
       setMId(''); setMName(''); setMQty('1'); onChanged(); loadStock()
-    } catch (e: any) { setErr(e?.message ?? 'Could not add') } finally { setBusy(false) }
+    } catch (e) { setErr(errorText(e, 'Could not add')) } finally { setBusy(false) }
   }
   const delMat = async (id: string) => {
     await api.delete(`/production/my-jobs/${job.id}/materials/${id}?source=${job.source}`); onChanged(); loadStock()

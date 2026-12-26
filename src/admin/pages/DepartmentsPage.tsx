@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, Btn, SearchInput, Badge } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -33,8 +33,8 @@ function Modal({ dept, warehouses, onClose, onSaved }: {
       if (dept) await api.patch(`/departments/${dept.id}`, body)
       else      await api.post('/departments', body)
       onSaved(); onClose()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed to save')
+    } catch (e) {
+      setErr(errorText(e, 'Failed to save'))
     } finally { setSaving(false) }
   }
 

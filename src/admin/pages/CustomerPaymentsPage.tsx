@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid, Btn } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { today } from '../lib/date'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -34,7 +34,7 @@ function Modal({ item, customers, onClose, onSaved }: { item: Partial<CustomerPa
       if (item?.id) await api.patch(`/customer-payments/${item.id}`, { reference: reference || null, notes: notes || null })
       else          await api.post('/customer-payments', { customerId, amount: Number(amount), method, paidDate, reference: reference || null, notes: notes || null })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e?.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -97,7 +97,7 @@ export function CustomerPaymentsPage() {
   const del = async (id: string) => {
     if (!confirm('Delete this payment?')) return
     try { await api.delete(`/customer-payments/${id}`); load() }
-    catch (e: any) { alert(e?.message ?? 'Delete failed') }
+    catch (e) { alert(errorText(e, 'Delete failed')) }
   }
 
   const btnS: React.CSSProperties = { fontSize: 12, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontFamily: FONT }

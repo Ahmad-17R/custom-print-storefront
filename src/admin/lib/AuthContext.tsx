@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { fetchMe, clearToken, type AuthEmployee } from '../../lib/api'
+import { fetchMe, clearToken, PASSWORD_REQUIRED, SIGNED_OUT, type AuthEmployee } from '../../lib/api'
 
 interface AuthState {
   user: AuthEmployee | null
@@ -16,7 +16,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetchMe().then(u => setUser(u)).finally(() => setLoading(false))
+    fetchMe().then(u => setUser(u)).catch(() => {}).finally(() => setLoading(false))
+    // The server ended the session, or wants a new password first
+    const signedOut = () => setUser(null)
+    const needPassword = () => setUser(u => u && { ...u, mustChangePassword: true })
+    window.addEventListener(SIGNED_OUT, signedOut)
+    window.addEventListener(PASSWORD_REQUIRED, needPassword)
+    return () => { window.removeEventListener(SIGNED_OUT, signedOut); window.removeEventListener(PASSWORD_REQUIRED, needPassword) }
   }, [])
 
   const logout = () => { clearToken(); setUser(null) }

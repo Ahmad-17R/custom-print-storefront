@@ -26,7 +26,6 @@ export interface ConfigField {
   isRequired: boolean
   askAtCheckout: boolean
   options: ConfigOption[]
-  source: 'product' | 'details' | 'mock'
 }
 
 export type ConfigSelection = string | string[]
@@ -50,7 +49,7 @@ export function mapCatalogFields(product: CatalogProduct): ConfigField[] {
       type,
       placeholder: field.placeholder ?? '',
       helpText: field.helpText ?? '',
-      isRequired: field.isRequired,
+      isRequired: field.isRequired || (!!product.pricePerPiece && isQuantityField(field)),
       askAtCheckout: field.askAtCheckout,
       options: field.options.map(option => ({
         id: option.id,
@@ -59,19 +58,17 @@ export function mapCatalogFields(product: CatalogProduct): ConfigField[] {
         priceModifier: Number(option.priceModifier) || 0,
         isDefault: option.isDefault,
       })),
-      source: 'product' as const,
     }]
   })
 
   return productFields
 }
 
-export function productPageFields(fields: ConfigField[]): ConfigField[] {
-  return fields.filter(field => !field.askAtCheckout)
-}
+// Files can only be sent once the customer is signed in, so those are always asked at checkout
+export const askedAtCheckout = (field: ConfigField) => field.askAtCheckout || field.type === 'file_upload'
 
-export function checkoutFields(fields: ConfigField[]): ConfigField[] {
-  return fields.filter(field => field.askAtCheckout)
+export function productPageFields(fields: ConfigField[]): ConfigField[] {
+  return fields.filter(field => !askedAtCheckout(field))
 }
 
 export function selectedFieldValues(fields: ConfigField[], selections: ConfigSelections) {
@@ -80,26 +77,6 @@ export function selectedFieldValues(fields: ConfigField[], selections: ConfigSel
     if (Array.isArray(value) ? value.length === 0 : !value?.trim()) return []
     return [{ fieldId: field.id, value }]
   })
-}
-
-export function mapMockFields(fields: Array<{ label: string; type: 'dropdown' | 'radio' | 'checkbox'; options: string[] }>): ConfigField[] {
-  return fields.map((field, fieldIndex) => ({
-    id: `mock:${fieldIndex}:${field.label}`,
-    label: field.label,
-    type: field.type,
-    placeholder: '',
-    helpText: '',
-    isRequired: false,
-    askAtCheckout: false,
-    options: field.options.map((label, optionIndex) => ({
-      id: `mock:${fieldIndex}:${optionIndex}`,
-      label,
-      value: label,
-      priceModifier: 0,
-      isDefault: false,
-    })),
-    source: 'mock',
-  }))
 }
 
 export function initialSelections(fields: ConfigField[]): ConfigSelections {
@@ -120,8 +97,21 @@ export function selectedPriceModifier(fields: ConfigField[], selections: ConfigS
   }, 0)
 }
 
-export function configuredPrice(basePrice: number, fields: ConfigField[], selections: ConfigSelections): number {
-  return Math.max(0, basePrice + selectedPriceModifier(fields, selections))
+export const isQuantityField = (field: { label: string }) => field.label.trim().toLowerCase() === 'quantity'
+const MAX_PIECES = 100_000
+// "250 cards" → 250; null when it is not a whole number the shop can take (same rule as the server)
+function piecesIn(answer: string): number | null {
+  const n = Number(/^\s*(\d[\d,]*)(?![\d.])/.exec(answer)?.[1]?.replace(/,/g, ''))
+  return Number.isInteger(n) && n >= 1 && n <= MAX_PIECES ? n : null
+}
+
+// Price of one order line. Products priced per piece are multiplied by the Quantity the customer chose.
+export function configuredPrice(basePrice: number, fields: ConfigField[], selections: ConfigSelections, perPiece = false): number {
+  const each = Math.max(0, basePrice + selectedPriceModifier(fields, selections))
+  const quantity = perPiece ? fields.find(isQuantityField) : undefined
+  if (!quantity) return each
+  const answer = [selections[quantity.id] ?? ''].flat()[0] ?? ''
+  return each * (piecesIn(quantity.options.find(o => o.value === answer)?.label ?? answer) ?? 1)
 }
 
 function hasValue(value: ConfigSelection | undefined): boolean {
@@ -129,7 +119,11 @@ function hasValue(value: ConfigSelection | undefined): boolean {
 }
 
 export function missingRequiredFields(fields: ConfigField[], selections: ConfigSelections): ConfigField[] {
-  return fields.filter(field => field.isRequired && !hasValue(selections[field.id]))
+  return fields.filter(field => {
+    const value = selections[field.id]
+    if (!hasValue(value)) return field.isRequired
+    return isQuantityField(field) && field.type === 'number' && (!/^\d+$/.test(String(value).trim()) || !piecesIn(String(value)))
+  })
 }
 
 export function selectedConfigurationLabels(fields: ConfigField[], selections: ConfigSelections): string[] {
@@ -149,5 +143,5 @@ export function optionDisplayLabel(option: ConfigOption): string {
 }
 
 export function hasQuantityField(fields: ConfigField[]): boolean {
-  return fields.some(field => field.label.trim().toLowerCase() === 'quantity')
+  return fields.some(isQuantityField)
 }

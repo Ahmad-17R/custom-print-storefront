@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AdminLayout, Table, Btn, SearchInput, Badge, StatCard, StatGrid } from '../components/AdminLayout'
-import { api, API_ORIGIN } from '../../lib/api'
+import { api, catalogImageUrl, errorText, uploadAdminFile } from '../../lib/api'
 import { TEMPLATES } from '../../shared/components/product-editor/templates'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
-const API_BASE = API_ORIGIN
 
-interface Product { id: string; name: string; slug: string; brandId: string; categoryId: string; basePrice: number; editorTemplate?: string | null; isActive: boolean; variantCount: number; createdAt: string }
+interface Product { id: string; name: string; slug: string; brandId: string; categoryId: string; basePrice: number; pricePerPiece?: boolean; sameForAnyQuantity?: boolean; editorTemplate?: string | null; isActive: boolean; variantCount: number; createdAt: string }
 // Derived from the real editor templates so every available design (all business-card
 // shapes, letterhead, pen) is offered and the list never drifts from the editor.
 const EDITOR_TEMPLATES = [
@@ -23,7 +22,7 @@ const COLS = [
   { key: 'name',         label: 'Product Name' },
   { key: 'brand',        label: 'Brand',    width: 150 },
   { key: 'category',     label: 'Category', width: 150 },
-  { key: 'basePrice',    label: 'Base Price', width: 110 },
+  { key: 'basePrice',    label: 'Base Price', width: 170 },
   { key: 'isActive',     label: 'Status',   width: 100 },
   { key: 'createdAt',    label: 'Created',  width: 110 },
   { key: 'actions',      label: '',         width: 280 },
@@ -34,7 +33,7 @@ function Modal({ product, brands, categories, onClose, onSave }: {
   brands: Brand[]; categories: Category[]
   onClose: () => void; onSave: () => void
 }) {
-  const [form, setForm] = useState({ name: product?.name ?? '', brandId: product?.brandId ?? brands[0]?.id ?? '', categoryId: product?.categoryId ?? categories[0]?.id ?? '', description: '', basePrice: product?.basePrice != null ? String(product.basePrice) : '', editorTemplate: product?.editorTemplate ?? '' })
+  const [form, setForm] = useState({ name: product?.name ?? '', brandId: product?.brandId ?? brands[0]?.id ?? '', categoryId: product?.categoryId ?? categories[0]?.id ?? '', description: '', basePrice: product?.basePrice != null ? String(product.basePrice) : '', editorTemplate: product?.editorTemplate ?? '', pricePer: product?.pricePerPiece ? 'piece' : 'order' })
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   if (product === null) return null
@@ -48,11 +47,11 @@ function Modal({ product, brands, categories, onClose, onSave }: {
     try {
       const basePrice = form.basePrice.trim() === '' ? undefined : Number(form.basePrice)
       if (product.id) {
-        await api.patch(`/products/${product.id}`, { name: form.name, editorTemplate: form.editorTemplate || null, ...(basePrice !== undefined ? { basePrice } : {}) })
+        await api.patch(`/products/${product.id}`, { name: form.name, editorTemplate: form.editorTemplate || null, pricePerPiece: form.pricePer === 'piece', ...(basePrice !== undefined ? { basePrice } : {}) })
       } else {
         await api.post('/products', {
           name: form.name, brandId: form.brandId, categoryId: form.categoryId,
-          editorTemplate: form.editorTemplate || null,
+          editorTemplate: form.editorTemplate || null, pricePerPiece: form.pricePer === 'piece',
           ...(form.description.trim() ? { description: form.description.trim() } : {}),
           ...(basePrice !== undefined ? { basePrice } : {}),
         })
@@ -64,7 +63,7 @@ function Modal({ product, brands, categories, onClose, onSave }: {
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div style={{ background: '#fff', borderRadius: 12, padding: 28, width: 480, fontFamily: FONT, maxWidth: "calc(100vw - 32px)", boxSizing: "border-box" as const }}>
+      <div style={{ background: '#fff', borderRadius: 12, padding: 28, width: 480, fontFamily: FONT, maxWidth: "calc(100vw - 32px)", maxHeight: 'calc(100vh - 32px)', overflowY: 'auto', boxSizing: "border-box" as const }}>
         <h2 style={{ margin: '0 0 20px', fontSize: 16, fontWeight: 700, color: DARK }}>{product.id ? 'Edit Product' : 'New Product'}</h2>
         <label style={{ display: 'block', marginBottom: 14 }}>
           <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B', display: 'block', marginBottom: 4 }}>Product Name *</span>
@@ -75,11 +74,19 @@ function Modal({ product, brands, categories, onClose, onSave }: {
           <input type="number" min="0" step="0.01" value={form.basePrice} onChange={e => f('basePrice', e.target.value)} placeholder="0.00" style={{ width: '100%', padding: '8px 10px', border: '1px solid #E2E8F0', borderRadius: 8, fontSize: 13, fontFamily: FONT, boxSizing: 'border-box', outline: 'none' }} />
         </label>
         <label style={{ display: 'block', marginBottom: 14 }}>
+          <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B', display: 'block', marginBottom: 4 }}>This price is for</span>
+          <select value={form.pricePer} onChange={e => f('pricePer', e.target.value)} style={{ width: '100%', padding: '8px 10px', border: '1px solid #E2E8F0', borderRadius: 8, fontSize: 13, fontFamily: FONT, boxSizing: 'border-box', outline: 'none' }}>
+            <option value="order">The whole order, whatever the quantity</option>
+            <option value="piece">Each piece (price × quantity)</option>
+          </select>
+          <span style={{ fontSize: 11, color: '#94A3B8', display: 'block', marginTop: 4 }}>Quantity is the product field called “Quantity”. For a whole-order price, give each quantity choice its own extra price under Fields.</span>
+        </label>
+        <label style={{ display: 'block', marginBottom: 14 }}>
           <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B', display: 'block', marginBottom: 4 }}>Design mode</span>
           <select value={form.editorTemplate} onChange={e => f('editorTemplate', e.target.value)} style={{ width: '100%', padding: '8px 10px', border: '1px solid #E2E8F0', borderRadius: 8, fontSize: 13, fontFamily: FONT, boxSizing: 'border-box', outline: 'none' }}>
             {EDITOR_TEMPLATES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select>
-          <span style={{ fontSize: 11, color: '#94A3B8', display: 'block', marginTop: 4 }}>Designable products show a “Design it” button using the chosen editor template. “Upload only” lets customers upload artwork instead.</span>
+          <span style={{ fontSize: 11, color: '#94A3B8', display: 'block', marginTop: 4 }}>With a design tool, customers design in the browser and pay in full at checkout. With “Upload only” they send a file and pay the deposit.</span>
         </label>
         {!product.id && (
           <label style={{ display: 'block', marginBottom: 14 }}>
@@ -134,11 +141,10 @@ function PhotosModal({ product, onClose }: { product: Product; onClose: () => vo
     if (!file) return
     setUploading(true)
     try {
-      const fd = new FormData()
-      fd.append('image', file)
-      await fetch(`${API_BASE}/api/v1/products/${product.id}/images`, { method: 'POST', body: fd })
+      await uploadAdminFile(`/products/${product.id}/images`, 'image', file)
       await load()
-    } finally {
+    } catch (e) { alert(errorText(e, 'The photo could not be uploaded')) }
+    finally {
       setUploading(false)
       if (fileRef.current) fileRef.current.value = ''
     }
@@ -174,7 +180,7 @@ function PhotosModal({ product, onClose }: { product: Product; onClose: () => vo
           <div style={{ overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 16 }}>
             {images.map(img => (
               <div key={img.id} style={{ border: img.isMain ? '2px solid #1D4ED8' : '1px solid #E2E8F0', borderRadius: 10, overflow: 'hidden', position: 'relative' }}>
-                <img src={`${API_BASE}${img.url}`} alt={img.altText ?? ''} style={{ width: '100%', height: 130, objectFit: 'cover', display: 'block' }} />
+                <img src={catalogImageUrl(img.url)} alt={img.altText ?? ''} style={{ width: '100%', height: 130, objectFit: 'cover', display: 'block' }} />
                 {img.isMain && (
                   <div style={{ position: 'absolute', top: 6, left: 6, background: '#1D4ED8', color: '#fff', fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 4 }}>MAIN</div>
                 )}
@@ -239,7 +245,7 @@ export function ProductsPage() {
     ...p,
     brand:    brandMap[p.brandId] ?? '—',
     category: categoryMap[p.categoryId] ?? '—',
-    basePrice: `AED ${Number(p.basePrice) || 0}`,
+    basePrice: <div>AED {Number(p.basePrice) || 0}{p.pricePerPiece ? ' each' : ''}{p.sameForAnyQuantity && <div style={{ fontSize: 11, color: '#B45309' }}>Same price for any quantity</div>}</div>,
     isActive: <Badge label={p.isActive ? 'Active' : 'Inactive'} color={p.isActive ? '#10B981' : '#64748B'} />,
     createdAt: p.createdAt.slice(0, 10),
     actions: (

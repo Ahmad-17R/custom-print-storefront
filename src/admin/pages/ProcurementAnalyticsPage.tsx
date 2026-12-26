@@ -53,22 +53,20 @@ function DonutChart({ slices, size = 100 }: { slices: { label: string; value: nu
   }
   const r = size / 2 - 10
   const cx = size / 2, cy = size / 2
-  let offset = 0
   const circumference = 2 * Math.PI * r
   return (
     <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
-      {slices.filter(sl => sl.value > 0).map((sl, i) => {
+      {slices.filter(sl => sl.value > 0).map((sl, i, all) => {
         const dash = (sl.value / total) * circumference
         const gap = circumference - dash
         const el = (
           <circle key={i} cx={cx} cy={cy} r={r} fill="none"
             stroke={sl.color} strokeWidth={16}
             strokeDasharray={`${dash} ${gap}`}
-            strokeDashoffset={-offset}
+            strokeDashoffset={-all.slice(0, i).reduce((sum, x) => sum + x.value, 0) / total * circumference}
             style={{ transition: 'all 0.3s' }}
           />
         )
-        offset += dash
         return el
       })}
     </svg>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AdminLayout, Badge, Table } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { useAuth } from '../lib/AuthContext'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -67,9 +67,9 @@ function PendingApprovals() {
     setLoading(true)
     try {
       const [leave, adv, req] = await Promise.all([
-        api.get<{ data: any[] }>('/leave?status=pending&pageSize=50').then(r => r.data).catch(() => []),
-        api.get<{ data: any[] }>('/advances?status=pending&pageSize=50').then(r => r.data).catch(() => []),
-        api.get<{ data: any[] }>('/purchase-requisitions?status=pending_approval&pageSize=50').then(r => r.data).catch(() => []),
+        api.get<{ data: { id: string; employee?: { name: string }; leaveType: string; days: number; startDate: string; endDate: string; createdAt: string }[] }>('/leave?status=pending&pageSize=50').then(r => r.data).catch(() => []),
+        api.get<{ data: { id: string; employee?: { name: string }; amount: string; reason?: string | null; createdAt: string }[] }>('/advances?status=pending&pageSize=50').then(r => r.data).catch(() => []),
+        api.get<{ data: { id: string; note?: string | null; _count?: { items: number }; neededBy?: string | null; createdAt: string }[] }>('/purchase-requisitions?status=pending_approval&pageSize=50').then(r => r.data).catch(() => []),
       ])
       const rows: ApprovalItem[] = [
         ...leave.map(l => ({ kind: 'Leave' as const, id: l.id, who: l.employee?.name ?? '—', detail: `${l.leaveType} · ${l.days} day(s) · ${String(l.startDate).slice(0, 10)}→${String(l.endDate).slice(0, 10)}`, when: l.createdAt, base: '/leave' })),
@@ -86,7 +86,7 @@ function PendingApprovals() {
   const act = async (it: ApprovalItem, action: 'approve' | 'reject') => {
     setBusy(it.id)
     try { await api.post(`${it.base}/${it.id}/${action}`, {}); await load() }
-    catch { /* keep list */ }
+    catch (e) { alert(errorText(e)) }
     finally { setBusy('') }
   }
 
@@ -302,7 +302,7 @@ export function AdminDashboard() {
 
   const month = new Intl.DateTimeFormat('en', { month: 'short' }).format(new Date())
   const revenueSub = summary?.revenueChangePercent == null
-    ? (summary?.currentMonthRevenue ? 'No paid revenue last month' : 'No paid orders this month')
+    ? (summary?.currentMonthRevenue ? 'No sales last month' : 'No sales yet this month')
     : `${summary.revenueChangePercent >= 0 ? '+' : ''}${summary.revenueChangePercent}% vs last month`
   const stats = [
     { label: 'Active Products', value: summary ? String(summary.activeProducts) : '—', sub: summary ? `${summary.productsAddedThisMonth} added this month` : 'Loading…', color: '#10B981', bg: '#F0FDF4', iconColor: '#10B981', Icon: Icon.Box },

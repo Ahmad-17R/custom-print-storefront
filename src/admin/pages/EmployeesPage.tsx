@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, Btn, SearchInput, Badge, StatCard, StatGrid } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { PAGE_RIGHTS, FEATURE_RIGHTS, PRESETS } from '../lib/rights'
 import { PhoneList, tidyPhones } from '../components/PhoneList'
 import { today } from '../lib/date'
@@ -22,7 +22,6 @@ interface Employee {
   warehouse: Warehouse | null; department: Department | null; shift: Shift | null
 }
 
-const ROLES = ['staff', 'cashier', 'pos_operator', 'fulfillment', 'accountant', 'hr', 'admin']
 const ROLE_LABEL: Record<string, string> = {
   staff: 'Staff', cashier: 'Cashier', pos_operator: 'POS Operator',
   fulfillment: 'Fulfillment', accountant: 'Accountant', hr: 'HR', admin: 'Admin',
@@ -96,8 +95,8 @@ function Modal({ emp, isNew, warehouses, departments, shifts, onClose, onSaved }
       if (isNew) await api.post('/employees', body)
       else       await api.patch(`/employees/${emp!.id}`, body)
       onSaved(); onClose()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed to save')
+    } catch (e) {
+      setErr(errorText(e, 'Failed to save'))
     } finally { setSaving(false) }
   }
 
@@ -184,7 +183,7 @@ function AccessModal({ emp, registers, onClose, onSaved }: { emp: Employee; regi
   const [err, setErr]         = useState('')
   const [ok, setOk]           = useState('')
 
-  const toggle = (key: string) => setGranted(g => { const n = new Set(g); n.has(key) ? n.delete(key) : n.add(key); return n })
+  const toggle = (key: string) => setGranted(g => { const n = new Set(g); if (!n.delete(key)) n.add(key); return n })
   const toggleSection = (keys: string[], on: boolean) => setGranted(g => { const n = new Set(g); keys.forEach(k => on ? n.add(k) : n.delete(k)); return n })
   const applyPreset = (keys: string[]) => setGranted(new Set(keys))
 
@@ -202,8 +201,8 @@ function AccessModal({ emp, registers, onClose, onSaved }: { emp: Employee; regi
         ...(registers.length > 0 ? { posRegisterId: posRegisterId || null } : {}),
       })
       setOk('Rights saved.'); onSaved()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed to save')
+    } catch (e) {
+      setErr(errorText(e, 'Failed to save'))
     } finally { setSaving(false) }
   }
 
@@ -227,8 +226,8 @@ function AccessModal({ emp, registers, onClose, onSaved }: { emp: Employee; regi
           <div style={{ fontSize: 12, fontWeight: 700, color: DARK, marginBottom: 8 }}>Login</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 16 }}>
             <label>{lbl('Login Email')}<input style={inp} value={email} onChange={e => setEmail(e.target.value)} placeholder="ali@company.ae" /></label>
-            <label>{lbl('Password (blank = keep)')}<input type="password" style={inp} value={password} onChange={e => setPassword(e.target.value)} placeholder="New password" /></label>
-            <label>{lbl('PIN (quick POS login)')}<input type="password" maxLength={4} style={inp} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="1234" /></label>
+            <label>{lbl('Password, 8+ characters (blank = keep)')}<input type="password" style={inp} value={password} onChange={e => setPassword(e.target.value)} placeholder="New password" /></label>
+            <label>{lbl('PIN (opens only the POS)')}<input type="password" maxLength={4} style={inp} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="1234" /></label>
           </div>
 
           {/* POS counter assignment */}
@@ -353,7 +352,7 @@ export function EmployeesPage() {
     (r.email ?? '').toLowerCase().includes(q.toLowerCase())
   )
 
-  const fmt = (v: any) => Number(v).toFixed(2)
+  const fmt = (v: string | number) => Number(v).toFixed(2)
 
   const rows = filtered.map(r => ({
     employeeNo: r.employeeNo,

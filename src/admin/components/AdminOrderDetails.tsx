@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { api, downloadAdminAttachment, catalogImageUrl, uploadOrderDesignFile, deleteOrderDesignFile } from '../../lib/api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, downloadAdminAttachment, catalogImageUrl, errorText, uploadOrderDesignFile, deleteOrderDesignFile } from '../../lib/api'
+import { OrderMoney } from './OrderMoney'
+import { Notice } from './ui'
 
 export interface AdminOrderDetail {
   id: string; orderNumber: string; status: string; paymentStatus: string; paymentMethod: string | null
   paymentReference?: string | null; subtotal: string | number; vatAmount: string | number
-  deliveryFee: string | number; total: string | number; amountPaid?: string | number; requiresDeposit?: boolean; notes?: string | null; createdAt: string
+  deliveryFee: string | number; total: string | number; amountPaid?: string | number; creditedAmount?: string | number; requiresDeposit?: boolean; depositAmount?: string | number | null; notes?: string | null; createdAt: string
   designFileUrl?: string | null; designFileName?: string | null
   proofStatus?: string | null
   payments?: Array<{ id: string; amount: string | number; type: string; method: string; note?: string | null; paidAt: string; recordedBy?: { id: string; name: string } | null }>
@@ -50,7 +51,7 @@ export function DesignFilePanel({ order, onUpdated }: { order: AdminOrderDetail;
     catch (ex) { setErr(ex instanceof Error ? ex.message : 'Upload failed') }
     finally { setBusy(false); if (fileRef.current) fileRef.current.value = '' }
   }
-  const remove = async () => { setBusy(true); setErr(''); try { await deleteOrderDesignFile(order.id); onUpdated?.() } finally { setBusy(false) } }
+  const remove = async () => { setBusy(true); setErr(''); try { await deleteOrderDesignFile(order.id); onUpdated?.() } catch (ex) { setErr(errorText(ex)) } finally { setBusy(false) } }
 
   return (
     <div style={section}>
@@ -92,17 +93,34 @@ export function AdminOrderInformation({ order, onUpdated }: { order: AdminOrderD
   </div>
 }
 
+const STATUSES = ['pending', 'confirmed', 'in_production', 'ready', 'out_for_delivery', 'delivered', 'cancelled', 'refunded']
+
 export function AdminOrderDetails({ orderId, onUpdated }: { orderId: string; onUpdated?: () => void }) {
-  const navigate = useNavigate()
   const [order, setOrder] = useState<AdminOrderDetail | null>(null)
   const [status, setStatus] = useState('')
-  const [paymentStatus, setPaymentStatus] = useState('')
-  const [paymentReference, setPaymentReference] = useState('')
-  const [loading, setLoading] = useState(true)
-  const load = async () => { setLoading(true); const result = await api.get<AdminOrderDetail>(`/orders/${orderId}`); setOrder(result); setStatus(result.status); setPaymentStatus(result.paymentStatus); setPaymentReference(result.paymentReference ?? ''); setLoading(false) }
-  useEffect(() => { load() }, [orderId])
-  if (loading || !order) return <div style={{ padding: 30, color: '#64748B' }}>Loading order details…</div>
-  const save = async () => { await api.patch(`/orders/${order.id}/status`, { status }); await load(); onUpdated?.() }
-  const savePayment = async () => { await api.patch(`/orders/${order.id}/payment`, { paymentStatus, paymentReference }); await load(); onUpdated?.() }
-  return <div><div style={{ padding: '18px 52px 18px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}><div><h2 style={{ margin: 0, fontSize: 17 }}>{order.orderNumber}</h2><div style={{ color: '#64748B', fontSize: 12 }}>{new Date(order.createdAt).toLocaleString()}</div></div><div style={{ display: 'flex', gap: 6 }}><select value={status} onChange={event => setStatus(event.target.value)} style={{ border: '1px solid #CBD5E1', borderRadius: 7, padding: '6px 8px' }}>{['pending', 'confirmed', 'in_production', 'ready', 'out_for_delivery', 'delivered', 'cancelled', 'refunded'].map(value => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}</select><button onClick={save} disabled={status === order.status} style={{ border: 0, borderRadius: 7, padding: '6px 11px', background: '#0F172A', color: '#fff' }}>Save</button></div></div><div style={{ padding: '0 20px 14px', display: 'flex', gap: 7, alignItems: 'center' }}><strong style={{ fontSize: 12 }}>Payment:</strong><select value={paymentStatus} onChange={event => setPaymentStatus(event.target.value)} style={{ border: '1px solid #CBD5E1', borderRadius: 7, padding: '6px 8px' }}>{['unpaid', 'paid', 'partially_refunded', 'refunded'].map(value => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}</select><input value={paymentReference} onChange={event => setPaymentReference(event.target.value)} placeholder="Reference" style={{ border: '1px solid #CBD5E1', borderRadius: 7, padding: '6px 8px' }} /><button onClick={savePayment} style={{ border: 0, borderRadius: 7, padding: '6px 11px', background: '#1D4ED8', color: '#fff' }}>Update payment</button></div>{(order.invoices?.length ?? 0) > 0 && <div style={{ padding: '0 20px 14px', display: 'flex', gap: 8, flexWrap: 'wrap' }}>{order.invoices!.filter(i => i.type === 'invoice').map(i => <button key={i.id} onClick={() => navigate(`/admin/invoice/${order.id}`)} style={{ border: '1px solid #CBD5E1', borderRadius: 7, padding: '6px 11px', background: '#fff', cursor: 'pointer', fontSize: 12 }}>🧾 Invoice {i.invoiceNumber}</button>)}{order.invoices!.filter(i => i.type === 'credit_note').map(i => <button key={i.id} onClick={() => navigate(`/admin/invoice/${order.id}?type=credit_note`)} style={{ border: '1px solid #FCA5A5', color: '#DC2626', borderRadius: 7, padding: '6px 11px', background: '#fff', cursor: 'pointer', fontSize: 12 }}>🧾 Credit Note {i.invoiceNumber}</button>)}</div>}<AdminOrderInformation order={order} onUpdated={load} /></div>
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const load = useCallback(async () => {
+    try { const o = await api.get<AdminOrderDetail>(`/orders/${orderId}`); setOrder(o); setStatus(o.status) } catch (e) { setErr(errorText(e, 'Could not load this order')) }
+  }, [orderId])
+  useEffect(() => { load() }, [load])
+  if (!order) return <div style={{ padding: 30, color: '#64748B' }}>{err ? <Notice>{err}</Notice> : 'Loading order details…'}</div>
+  const changed = async () => { await load(); onUpdated?.() }
+  const save = async () => {
+    if (['cancelled', 'refunded'].includes(status) && !window.confirm(`Mark ${order.orderNumber} as ${status}? A credit note is made and this can't be undone.`)) return
+    setBusy(true); setErr('')
+    try { await api.patch(`/orders/${order.id}/status`, { status }); await changed() } catch (e) { setErr(errorText(e)); setStatus(order.status) } finally { setBusy(false) }
+  }
+  return <div>
+    <div style={{ padding: '18px 52px 18px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+      <div><h2 style={{ margin: 0, fontSize: 17 }}>{order.orderNumber}</h2><div style={{ color: '#64748B', fontSize: 12 }}>{new Date(order.createdAt).toLocaleString()}</div></div>
+      <div style={{ display: 'flex', gap: 6 }}>
+        <select aria-label="Order status" value={status} onChange={event => setStatus(event.target.value)} style={{ border: '1px solid #CBD5E1', borderRadius: 7, padding: '6px 8px' }}>{STATUSES.map(value => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}</select>
+        <button onClick={save} disabled={busy || status === order.status} style={{ border: 0, borderRadius: 7, padding: '6px 11px', background: '#0F172A', color: '#fff', cursor: 'pointer', opacity: busy || status === order.status ? 0.5 : 1 }}>{busy ? 'Saving…' : 'Save'}</button>
+      </div>
+    </div>
+    {err && <div style={{ padding: '0 20px' }}><Notice>{err}</Notice></div>}
+    <OrderMoney order={order} onChanged={changed} />
+    <AdminOrderInformation order={order} onUpdated={load} />
+  </div>
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, Btn, SearchInput, Badge, StatCard, StatGrid } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { today } from '../lib/date'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -48,8 +48,8 @@ function NewLeaveModal({ employees, onClose, onSaved }: ModalProps) {
     try {
       await api.post('/leave', { employeeId, leaveType, startDate, endDate, reason: reason.trim() || null })
       onSaved(); onClose()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed to save')
+    } catch (e) {
+      setErr(errorText(e, 'Failed to save'))
     } finally { setSaving(false) }
   }
 

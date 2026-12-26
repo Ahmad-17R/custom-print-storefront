@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { Btn } from './AdminLayout'
+import { DocButtons } from './DocButtons'
 import { printStatement } from '../lib/printDoc'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -104,7 +105,8 @@ export function StatementModal({ kind, id, name, onClose }: { kind: 'supplier' |
           <button style={chip} onClick={() => quick(new Date(now.getFullYear(), q * 3 - 3, 1), new Date(now.getFullYear(), q * 3, 0))}>Last quarter</button>
           <button style={chip} onClick={() => quick(new Date(now.getFullYear(), 0, 1), now)}>This year</button>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-            <Btn label="Print / PDF" variant="secondary" onClick={print} />
+            <DocButtons path={`/statements/${kind}/${id}`} query={`?from=${from}&to=${to}`} filename={`statement-${name}-${from}-to-${to}`} email={st?.party.email} onError={setErr} />
+            <Btn label="Print" variant="secondary" onClick={print} />
             <Btn label="Download CSV" variant="secondary" onClick={csv} />
           </div>
         </div>

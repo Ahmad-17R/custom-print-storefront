@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AdminLayout, Btn, StatCard, StatGrid } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { useAuth } from '../lib/AuthContext'
 import { RecordDepositModal } from '../components/CustomerHistory'
 import { printInvoiceById } from '../lib/invoicePrint'
+import { DocButtons } from '../components/DocButtons'
 import { applyVat, priceFor, useCustomerPricing, useVatConfig, vatLabel, type CustomerPricing, type VatConfig } from '../lib/tax'
 
 // Net / VAT / total lines under an order's products (same maths as the server)
@@ -36,7 +37,7 @@ const GREEN = '#10B981'
 
 const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', border: '1px solid #E2E8F0', borderRadius: 8, fontSize: 13, fontFamily: FONT, boxSizing: 'border-box', outline: 'none' }
 const lbl = (t: string) => <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B', display: 'block', marginBottom: 4 }}>{t}</span>
-const fmt = (n: any) => Number(n).toFixed(2)
+const fmt = (n: string | number) => Number(n).toFixed(2)
 
 // Payment methods + the extra fields each one captures (UAE-common set).
 type MethodField = { key: string; label: string; type?: string; maxLength?: number; placeholder?: string }
@@ -242,7 +243,7 @@ function ApplyDepositModal({ sale, credit, onClose, onSaved }: { sale: Sale; cre
     if (amt > balance + 0.001) return setErr(`Balance due is only AED ${fmt(balance)}`)
     setSaving(true)
     try { await api.post('/customer-deposits/apply', { saleId: sale.id, depositId, amount: amt }); onSaved(); onClose() }
-    catch (e: any) { setErr(e.message ?? 'Error') }
+    catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -317,7 +318,7 @@ function NewSaleModal({ customers, products, onClose, onSaved }: {
     if (pid) { const rate = priceFor(pricing, pid) || priceOf(pid); setItems(prev => [...prev, { productId: pid, quantity: 1, unitPrice: rate, basePrice: rate, customization: '', selections: {} }]) }
   }
   const removeItem = (idx: number) => setItems(p => p.filter((_, i) => i !== idx))
-  const setItem = (idx: number, key: string, val: any) => setItems(p => p.map((it, i) => i === idx ? { ...it, [key]: val } : it))
+  const setItem = (idx: number, key: string, val: unknown) => setItems(p => p.map((it, i) => i === idx ? { ...it, [key]: val } : it))
   // Product changed → reset price/selections to the new product's price (customer's special rate if they have one).
   const changeProduct = (idx: number, pid: string) => { const rate = priceFor(pricing, pid) || priceOf(pid); setItems(p => p.map((it, i) => i === idx ? { ...it, productId: pid, basePrice: rate, unitPrice: rate, selections: {} } : it)) }
   // Selected options changed → unit price = base price + option modifiers.
@@ -346,10 +347,10 @@ function NewSaleModal({ customers, products, onClose, onSaved }: {
       const sale = await api.post<{ id: string }>('/walk-in-sales', { customerId, note, dueDate, advanceAmount: advance, advanceMethod: advMethod, advanceDetails: advance > 0 ? cleanDetails(advDetails) : undefined, discount: canDiscount ? discountVal : 0, items: payload })
       if (creditUse > 0 && credit) {
         try { await applyCredit(sale.id, credit.open, creditUse) }
-        catch (e: any) { alert(`Order created, but the deposit could not be applied: ${e.message ?? e}. Apply it from the order.`) }
+        catch (e) { alert(`Order created, but the deposit could not be applied: ${errorText(e)}. Apply it from the order.`) }
       }
       onSaved(); onClose()
-    } catch (e: any) { setErr(e.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -480,7 +481,7 @@ function PaymentModal({ sale, onClose, onSaved }: { sale: Sale; onClose: () => v
     try {
       await api.post(`/walk-in-sales/${sale.id}/payments`, { amount: amt, type, method, methodDetails: cleanDetails(details), note })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -552,7 +553,7 @@ function JobStepPanel({ job, saleId, suppliers, materials, workers, whStock, loc
   const [editMatId,      setEditMatId]   = useState('')
   const [editQty,        setEditQty]     = useState('')
 
-  const saveJob = async (patch: Record<string, any>) => {
+  const saveJob = async (patch: Record<string, unknown>) => {
     setSaving(true)
     try {
       await api.patch(`/walk-in-sales/${saleId}/jobs/${job.id}`, patch)
@@ -567,7 +568,7 @@ function JobStepPanel({ job, saleId, suppliers, materials, workers, whStock, loc
       await api.post(`/walk-in-sales/${saleId}/jobs/${job.id}/materials`, { name: matName.trim(), materialId: matId || undefined, quantity: parseFloat(matQty) || 1, note: matNote })
       setMatName(''); setMatId(''); setMatQty('1'); setMatNote(''); setAddingMat(false)
       onUpdated(); onWorkerChange()
-    } catch (e: any) { setMatError(e?.message ?? 'Could not add material') }
+    } catch (e) { setMatError(errorText(e, 'Could not add material')) }
     finally { setMatSaving(false) }
   }
 
@@ -577,7 +578,7 @@ function JobStepPanel({ job, saleId, suppliers, materials, workers, whStock, loc
       await api.patch(`/walk-in-sales/${saleId}/jobs/${job.id}/materials/${matRowId}`, { quantity: parseFloat(editQty) || 1 })
       setEditMatId(''); setEditQty('')
       onUpdated(); onWorkerChange()
-    } catch (e: any) { setMatError(e?.message ?? 'Could not update quantity') }
+    } catch (e) { setMatError(errorText(e, 'Could not update quantity')) }
   }
 
   const deleteMat = async (matRowId: string) => {
@@ -837,20 +838,23 @@ function EditSaleModal({ sale, products, onClose, onSaved }: {
     if (pid) setItems(prev => [...prev, { productId: pid, quantity: 1, unitPrice: priceFor(pricing, pid), customization: '' }])
   }
   const removeItem = (idx: number) => setItems(p => p.filter((_, i) => i !== idx))
-  const setItem = (idx: number, key: string, val: any) => setItems(p => p.map((it, i) => i !== idx ? it
-    : key === 'productId' ? { ...it, productId: val, unitPrice: priceFor(pricing, val) } : { ...it, [key]: val }))
+  const setItem = (idx: number, patch: Partial<(typeof items)[number]>) => setItems(p => p.map((it, i) => i !== idx ? it
+    : { ...it, ...patch, ...(patch.productId ? { unitPrice: priceFor(pricing, patch.productId) } : {}) }))
 
   const newLines = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0)
   const newTotal = applyVat(newLines, vatCfg, pricing?.vatTreatment ?? 'standard').total
+  // Already paid more than the new total → the difference goes back to the customer
+  const giveBack = Math.max(0, Math.round((Number(sale.advancePaid) - newTotal) * 100) / 100)
+  const [refundMethod, setRefundMethod] = useState('cash')
 
   const save = async () => {
     if (!items.length)                          return setErr('At least one item is required')
     if (items.some(i => i.unitPrice <= 0))      return setErr('Set a price for all items')
     setSaving(true)
     try {
-      await api.patch(`/walk-in-sales/${sale.id}`, { note, dueDate, items })
+      await api.patch(`/walk-in-sales/${sale.id}`, { note, dueDate, items, ...(giveBack > 0 ? { refundMethod } : {}) })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -882,20 +886,20 @@ function EditSaleModal({ sale, products, onClose, onSaved }: {
           {items.map((it, idx) => (
             <div key={idx} style={{ background: '#F8FAFC', borderRadius: 10, padding: '12px 14px', marginBottom: 8, border: '1px solid #F1F5F9' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px 100px', gap: 8, marginBottom: 8 }}>
-                <select value={it.productId} onChange={e => setItem(idx, 'productId', e.target.value)} style={inp}>
+                <select value={it.productId} onChange={e => setItem(idx, { productId: e.target.value })} style={inp}>
                   {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
                 <input type="number" min={1} value={it.quantity}
-                  onChange={e => setItem(idx, 'quantity', Number(e.target.value))}
+                  onChange={e => setItem(idx, { quantity: Number(e.target.value) })}
                   placeholder="Qty" style={inp} />
                 <input type="number" min={0} step="0.01"
                   value={it.unitPrice || ''}
-                  onChange={e => setItem(idx, 'unitPrice', parseFloat(e.target.value) || 0)}
+                  onChange={e => setItem(idx, { unitPrice: parseFloat(e.target.value) || 0 })}
                   placeholder="Price AED" style={inp} />
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input value={it.customization}
-                  onChange={e => setItem(idx, 'customization', e.target.value)}
+                  onChange={e => setItem(idx, { customization: e.target.value })}
                   placeholder="Customization notes…" style={{ ...inp, flex: 1 }} />
                 <button onClick={() => removeItem(idx)} style={{ border: 'none', background: '#FEE2E2', color: '#DC2626', borderRadius: 8, padding: '0 12px', cursor: 'pointer', fontSize: 16 }}>×</button>
               </div>
@@ -911,6 +915,14 @@ function EditSaleModal({ sale, products, onClose, onSaved }: {
           <span style={{ color: DARK }}>New total: <strong style={{ color: newTotal !== Number(sale.totalAmount) ? BLUE : DARK }}>AED {fmt(newTotal)}</strong></span>
         </div>
 
+        {giveBack > 0 && (
+          <label style={{ display: 'block', background: '#FFFBEB', borderRadius: 10, padding: '12px 14px', marginBottom: 16, fontSize: 13, color: '#92400E', lineHeight: 1.6 }}>
+            The customer already paid AED {fmt(Number(sale.advancePaid))}. Give AED {fmt(giveBack)} back by
+            <select value={refundMethod} onChange={e => setRefundMethod(e.target.value)} style={{ ...inp, width: 'auto', marginLeft: 8, padding: '5px 8px' }}>
+              <option value="cash">Cash</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option>
+            </select>
+          </label>
+        )}
         {err && <div style={{ color: '#EF4444', fontSize: 12, marginBottom: 10 }}>{err}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <Btn label="Cancel" variant="secondary" onClick={onClose} />
@@ -974,7 +986,7 @@ export function SaleDrawer({ saleId, suppliers, materials, products, warehouses,
     try {
       await api.patch(`/walk-in-sales/${saleId}/handling-warehouse`, { warehouseId })
       await reloadAll()
-    } catch (e: any) { setWhError(e?.message ?? 'Could not set warehouse') }
+    } catch (e) { setWhError(errorText(e, 'Could not set warehouse')) }
     finally { setWhSaving(false) }
   }
 
@@ -984,7 +996,7 @@ export function SaleDrawer({ saleId, suppliers, materials, products, warehouses,
     </div>
   )
 
-  const warehouseLocked = sale.jobs.some(j => j.status === 'done') || sale.jobs.some((j: any) => (j.materials ?? []).some((m: any) => m.materialId))
+  const warehouseLocked = sale.jobs.some(j => j.status === 'done') || sale.jobs.some(j => (j.materials ?? []).some(m => m.materialId))
   const warehouseName = warehouses.find(w => w.id === sale.handlingWarehouseId)?.name ?? '—'
 
   // Gate: must choose a handling warehouse before doing anything
@@ -1070,25 +1082,25 @@ export function SaleDrawer({ saleId, suppliers, materials, products, warehouses,
     try {
       await api.patch(`/walk-in-sales/${saleId}/status`, { status: nextStatus })
       await load(); onUpdated()
-    } catch (e: any) { alert(e.message ?? 'Error') }
+    } catch (e) { alert(errorText(e)) }
     setAdv(false)
   }
   const cancelSale = async () => {
     if (!confirm('Cancel this order?')) return
-    await api.patch(`/walk-in-sales/${saleId}/status`, { status: 'cancelled' })
+    try { await api.patch(`/walk-in-sales/${saleId}/status`, { status: 'cancelled' }) } catch (e) { alert(errorText(e)) }
     await load(); onUpdated()
   }
   const issueInvoice = async () => {
     setBusyExtra(true)
     try { await api.post('/sales-invoices/issue', { source: 'walk_in', sourceId: saleId }); await load() }
-    catch (e: any) { alert(e.message ?? 'Error') }
+    catch (e) { alert(errorText(e)) }
     finally { setBusyExtra(false) }
   }
   const keepAsCredit = async () => {
     if (!confirm(`Keep AED ${fmt(movable)} collected on this cancelled order as ${sale.customer.name}'s credit?\nIt can then be applied to their next order.`)) return
     setBusyExtra(true)
     try { await api.post(`/customer-deposits/from-sale/${saleId}`, {}); await load(); onUpdated() }
-    catch (e: any) { alert(e.message ?? 'Error') }
+    catch (e) { alert(errorText(e)) }
     finally { setBusyExtra(false) }
   }
   const canInvoice = ['confirmed', 'in_production', 'ready_for_pickup', 'completed'].includes(sale.status)
@@ -1197,6 +1209,7 @@ export function SaleDrawer({ saleId, suppliers, materials, products, warehouses,
                 <>
                   <span style={{ color: '#64748B' }}>Tax invoice <b style={{ color: DARK }}>{invoice.invoiceNumber}</b>{invoice.status === 'cancelled' ? ' (cancelled)' : ''}</span>
                   <button onClick={() => printInvoiceById(invoice.id)} style={{ border: '1px solid #E2E8F0', background: '#fff', borderRadius: 8, padding: '4px 12px', fontSize: 12, fontWeight: 600, fontFamily: FONT, cursor: 'pointer' }}>Print</button>
+                  <DocButtons path={`/sales-invoices/${invoice.id}`} filename={invoice.invoiceNumber} email={sale.customer.email} einvoice />
                 </>
               ) : canInvoice && (
                 <button disabled={busyExtra} onClick={issueInvoice} title="Issued automatically when the order is completed — issue now if the customer needs it earlier"
@@ -1244,8 +1257,8 @@ export function SaleDrawer({ saleId, suppliers, materials, products, warehouses,
 
         {/* Tabs */}
         <div style={{ display: 'flex', borderBottom: '1px solid #F1F5F9' }}>
-          {([['jobs', `Jobs (${sale.jobs.length})`], ['items', `Items (${sale.items.length})`], ['payments', `Payments (${sale.payments.length})`]] as [string, string][]).map(([key, label]) => (
-            <button key={key} onClick={() => setTab(key as any)}
+          {([['jobs', `Jobs (${sale.jobs.length})`], ['items', `Items (${sale.items.length})`], ['payments', `Payments (${sale.payments.length})`]] as const).map(([key, label]) => (
+            <button key={key} onClick={() => setTab(key)}
               style={{ flex: 1, padding: '10px 0', border: 'none', background: 'none', fontSize: 13, fontWeight: tab === key ? 700 : 500, color: tab === key ? BLUE : '#64748B', borderBottom: `2px solid ${tab === key ? BLUE : 'transparent'}`, cursor: 'pointer', fontFamily: FONT }}>
               {label}
             </button>
@@ -1279,7 +1292,7 @@ export function SaleDrawer({ saleId, suppliers, materials, products, warehouses,
             const doneJobs = sale.jobs.filter(j => j.status === 'done')
             const total = sale.jobs.length
 
-            let progressLine = ''
+            let progressLine: string
             if (sale.status === 'pending') progressLine = 'Confirm the order to begin production.'
             else if (activeJobs.length > 0) {
               const names = [...new Set(activeJobs.map(j => `${j.productName ? j.productName + ' → ' : ''}${j.stepName}`))]
@@ -1417,7 +1430,7 @@ export function WalkInSalesPage() {
       if (dateFrom)  params.set('dateFrom',   dateFrom)
       if (dateTo)    params.set('dateTo',     dateTo)
       if (custFilter)params.set('customerId', custFilter)
-      const r = await api.get<{ data: SaleRow[]; meta: any }>(`/walk-in-sales?${params}`)
+      const r = await api.get<{ data: SaleRow[]; meta: { total: number; totalPages: number } }>(`/walk-in-sales?${params}`)
       setSales(r.data); setTotal(r.meta.total)
     } finally { setLoading(false) }
   }, [page, search, status, dateFrom, dateTo, custFilter])
@@ -1435,7 +1448,7 @@ export function WalkInSalesPage() {
   const confirmOrder = async (id: string) => {
     setConfirming(id)
     try { await api.patch(`/walk-in-sales/${id}/status`, { status: 'confirmed' }); await load() }
-    catch (e: any) { alert(e?.message ?? 'Could not confirm') }
+    catch (e) { alert(errorText(e, 'Could not confirm')) }
     finally { setConfirming(null) }
   }
 

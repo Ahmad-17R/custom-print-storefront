@@ -4,8 +4,10 @@ import { useAuth } from '../../context/AuthContext'
 import { useCart, type CartItem } from '../../context/CartContext'
 import { createCustomerOrder, portal, fetchCatalogProduct, uploadCustomerFile, fetchCustomerProfile, fetchDepositPolicy, type CatalogProduct, type CustomerAddress } from '../../lib/api'
 import { useShopVat, vatInside } from '../../lib/shopVat'
+import { goToCardPage } from '../components/OrderPay'
+import { getDesign, uploadDesign, type Design } from '../lib/designs'
 import {
-  configuredPrice, initialSelections, mapCatalogFields, missingRequiredFields,
+  askedAtCheckout, configuredPrice, initialSelections, mapCatalogFields, missingRequiredFields,
   optionDisplayLabel, type ConfigField, type ConfigSelection, type ConfigSelections,
 } from '../lib/productConfigurator'
 
@@ -19,7 +21,14 @@ interface UploadedFile { token: string; originalName: string; mimeType: string; 
 interface CheckoutLine {
   cart: CartItem; product: CatalogProduct; fields: ConfigField[]; selections: ConfigSelections
   fieldUploads: Record<string, UploadedFile>; artwork: UploadedFile[]; note: string
+  design: Design | null
 }
+
+// Everything that goes to the print shop with this line
+const attached = (line: CheckoutLine) => [
+  ...(line.cart.artworkName ? [line.cart.artworkName] : (line.design?.sides ?? []).map(side => `Your design: ${side.label}`)),
+  ...[...Object.values(line.fieldUploads), ...line.artwork].map(file => file.originalName),
+]
 
 const inputStyle: CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '11px 14px', border: '1.5px solid #E2E8F0', borderRadius: 10, fontSize: 14, fontFamily: 'system-ui', color: '#0F172A', outline: 'none', background: '#fff' }
 const cardStyle: CSSProperties = { background: '#fff', border: '1px solid #E2E8F0', borderRadius: 12, padding: 20 }
@@ -76,11 +85,12 @@ export function CheckoutDialog({ onClose }: { onClose: () => void }) {
   const [uploadingKey, setUploadingKey] = useState('')
   const [error, setError] = useState('')
   const retryKey = useRef(crypto.randomUUID())
+  const sentDesigns = useRef<Record<string, string[]>>({})     // so a second try doesn't send the files again
   const [saveAddress, setSaveAddress] = useState(true)
   const [savedAddresses, setSavedAddresses] = useState<CustomerAddress[]>([])
   const [selectedAddrId, setSelectedAddrId] = useState<string>('')  // '' until loaded; 'new' = manual entry
   const [address, setAddress] = useState({ fullName: String(user?.user_metadata?.full_name ?? ''), phone: '', line1: '', line2: '', city: '', emirate: 'Dubai', notes: '' })
-  const [payment, setPayment] = useState<'bank_transfer' | 'cash_on_delivery'>('cash_on_delivery')
+  const [payment, setPayment] = useState<'card' | 'bank_transfer' | 'cash_on_delivery'>('cash_on_delivery')
 
   useEffect(() => {
     const previous = document.body.style.overflow
@@ -96,8 +106,8 @@ export function CheckoutDialog({ onClose }: { onClose: () => void }) {
     Promise.all(items.map(async cart => {
       const product = await fetchCatalogProduct(cart.slug)
       const selectedIds = new Set((cart.selections ?? []).map(selection => selection.fieldId))
-      const fields = mapCatalogFields(product).filter(field => field.askAtCheckout || field.isRequired && !selectedIds.has(field.id))
-      return { cart: { ...cart, productId: product.id }, product, fields, selections: initialSelections(fields), fieldUploads: {}, artwork: [], note: cart.note ?? '' } satisfies CheckoutLine
+      const fields = mapCatalogFields(product).filter(field => askedAtCheckout(field) || field.isRequired && !selectedIds.has(field.id))
+      return { cart: { ...cart, productId: product.id }, product, fields, selections: initialSelections(fields), fieldUploads: {}, artwork: [], note: cart.note ?? '', design: cart.designId ? await getDesign(cart.designId) : null } satisfies CheckoutLine
     })).then(result => { if (!cancelled) setLines(result) })
       .catch(err => { if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load checkout products') })
       .finally(() => { if (!cancelled) setLoading(false) })
@@ -135,7 +145,7 @@ export function CheckoutDialog({ onClose }: { onClose: () => void }) {
   }, [session])
   const linePrice = (line: CheckoutLine) => {
     const productSelections = Object.fromEntries((line.cart.selections ?? []).map(selection => [selection.fieldId, selection.value]))
-    return configuredPrice(myPrices[line.product.id]?.price ?? Number(line.product.basePrice), mapCatalogFields(line.product), { ...productSelections, ...line.selections }) * line.cart.qty
+    return configuredPrice(myPrices[line.product.id]?.price ?? Number(line.product.basePrice), mapCatalogFields(line.product), { ...productSelections, ...line.selections }, line.product.pricePerPiece) * line.cart.qty
   }
   const estimatedTotal = useMemo(() => lines.reduce((sum, line) => sum + linePrice(line), 0), [lines, myPrices])
   const shopVat = useShopVat()
@@ -147,12 +157,20 @@ export function CheckoutDialog({ onClose }: { onClose: () => void }) {
   // Designable items are charged in full now, non-designable only the deposit % — so a mixed cart
   // of a AED100 designable + AED100 made-to-order item at 50% is AED150 now, AED50 balance.
   const [depositPct, setDepositPct] = useState(50)
-  useEffect(() => { fetchDepositPolicy().then(r => setDepositPct(r.depositPct)).catch(() => {}) }, [])
+  const [cards, setCards] = useState(false)
+  useEffect(() => { fetchDepositPolicy().then(r => { setDepositPct(r.depositPct); setCards(r.onlinePayments); if (r.onlinePayments) setPayment('card') }).catch(() => {}) }, [])
   const requiresDeposit = lines.some(line => !line.product.editorTemplate)
   const depositDue = requiresDeposit
     ? Math.round(lines.reduce((sum, line) => sum + (line.product.editorTemplate ? linePrice(line) : linePrice(line) * depositPct / 100), 0) * 100) / 100
     : estimatedTotal
   const balanceLater = Math.round((estimatedTotal - depositDue) * 100) / 100
+  const methods = [
+    ...(cards ? [{ id: 'card' as const, label: 'Card', help: 'Visa, Mastercard and more. You pay on our payment provider\'s secure page.' }] : []),
+    ...(requiresDeposit ? [] : [{ id: 'cash_on_delivery' as const, label: 'Cash on Delivery', help: 'Pay when your order is delivered.' }]),
+    { id: 'bank_transfer' as const, label: 'Bank Transfer', help: requiresDeposit ? 'We start once the deposit arrives in our account.' : 'Your order stays pending until the transfer arrives.' },
+  ]
+  // A deposit can't be paid on delivery, so that choice falls away when one is needed
+  const method = methods.some(m => m.id === payment) ? payment : methods[0].id
 
   const patchLine = (lineId: string, patch: Partial<CheckoutLine>) => setLines(previous => previous.map(line => line.cart.id === lineId ? { ...line, ...patch } : line))
   const setSelection = (line: CheckoutLine, fieldId: string, value: ConfigSelection) => patchLine(line.cart.id, { selections: { ...line.selections, [fieldId]: value } })
@@ -169,6 +187,7 @@ export function CheckoutDialog({ onClose }: { onClose: () => void }) {
   }
   const validateDetails = () => {
     for (const line of lines) {
+      if (line.cart.designId && !line.design?.sides.length) { setError(`${line.product.name}: your ${line.cart.artworkName ? 'file' : 'design'} is not in this browser any more. Remove it from the cart and ${line.cart.artworkName ? 'choose the file' : 'design it'} again.`); return false }
       const missing = missingRequiredFields(line.fields, line.selections)
       if (missing.length) { setError(`${line.product.name}: complete ${missing.map(field => field.label).join(', ')}`); return false }
       for (const field of line.fields.filter(candidate => candidate.type === 'file_upload' && candidate.isRequired)) {
@@ -182,24 +201,27 @@ export function CheckoutDialog({ onClose }: { onClose: () => void }) {
     if (!session?.access_token || !validateDetails()) return
     setPlacing(true); setError('')
     try {
+      for (const { design, product } of lines) if (design) sentDesigns.current[design.id] ??= await uploadDesign(design, product.name, session.access_token)
       const order = await createCustomerOrder({
-        idempotencyKey: retryKey.current, paymentMethod: payment, saveAddress,
+        idempotencyKey: retryKey.current, paymentMethod: method, saveAddress,
         delivery: { ...address, country: 'UAE' },
         items: lines.map(line => ({
           productId: line.product.id, quantity: line.cart.qty, note: line.note?.trim() || line.cart.note,
           selections: [
-            ...(line.cart.selections ?? []),
+            ...(line.cart.selections ?? []).filter(s => !line.fields.some(f => f.id === s.fieldId)),
             ...line.fields.flatMap(field => {
               const value = line.selections[field.id]
               if (Array.isArray(value) ? value.length === 0 : !value) return []
               return [{ fieldId: field.id, value, ...(line.fieldUploads[field.id] ? { attachmentToken: line.fieldUploads[field.id].token } : {}) }]
             }),
           ],
-          attachments: line.artwork.map(file => ({ token: file.token, kind: 'artwork' })),
+          attachments: [...(line.design ? sentDesigns.current[line.design.id] : []), ...line.artwork.map(file => file.token)].map(token => ({ token, kind: 'artwork' })),
         })),
       }, session.access_token)
       clearCart()
       if ('approvalRequired' in order) { alert(order.message); navigate('/account?tab=team', { replace: true }); return }
+      // Straight to the card page; if it can't open, the order page offers the payment again
+      if (method === 'card') { try { await goToCardPage(order.id, session.access_token); return } catch { /* shown on the order page */ } }
       navigate(`/orders/${order.id}/confirmation`, { replace: true })
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not place order') }
     finally { setPlacing(false) }
@@ -217,7 +239,7 @@ export function CheckoutDialog({ onClose }: { onClose: () => void }) {
       <main>
         {error && <div style={{ padding: '11px 14px', background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 9, color: '#B91C1C', fontSize: 13, marginBottom: 14 }}>{error}</div>}
         {step === 'details' && <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {lines.map(line => <section key={line.cart.id} style={cardStyle}><div style={{ display: 'flex', gap: 12, alignItems: 'center', borderBottom: '1px solid #F1F5F9', paddingBottom: 14, marginBottom: 16 }}><img src={line.cart.image} alt="" style={{ width: 54, height: 54, borderRadius: 8, objectFit: 'cover' }} /><div><h2 style={{ margin: 0, fontSize: 16 }}>{line.product.name}</h2><span style={{ fontSize: 12, color: '#64748B' }}>Product-specific order information</span></div></div>{line.fields.length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 18 }}>{line.fields.map(field => <CheckoutField key={field.id} field={field} value={line.selections[field.id]} onChange={value => setSelection(line, field.id, value)} uploading={uploadingKey === `${line.cart.id}:${field.id}`} onUpload={file => upload(line, file, field)} />)}</div>}<div style={{ marginBottom: 16 }}><label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 7 }}>How would you like this design implemented?</label><textarea rows={3} value={line.note} onChange={event => patchLine(line.cart.id, { note: event.target.value })} placeholder="Describe how you want your design done — colours, placement, style, wording, or any special instructions." style={{ ...inputStyle, resize: 'vertical' }} /></div><div><label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 7 }}>Artwork / design files <span style={{ fontWeight: 500, color: '#94A3B8' }}>(optional)</span></label><label style={{ display: 'block', border: '1.5px dashed #94A3B8', borderRadius: 10, padding: 14, cursor: uploadingKey ? 'wait' : 'pointer', background: '#F8FAFC', color: '#475569' }}>+ Upload artwork (PDF, image, AI, EPS or ZIP)<input hidden type="file" disabled={Boolean(uploadingKey)} accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.ai,.eps,.zip" onChange={(event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0]; if (file) upload(line, file); event.target.value = '' }} /></label>{line.artwork.map(file => <div key={file.token} style={{ fontSize: 12, color: '#047857', marginTop: 6 }}>✓ {file.originalName}</div>)}</div></section>)}
+          {lines.map(line => <section key={line.cart.id} style={cardStyle}><div style={{ display: 'flex', gap: 12, alignItems: 'center', borderBottom: '1px solid #F1F5F9', paddingBottom: 14, marginBottom: 16 }}><img src={line.cart.image} alt="" style={{ width: 54, height: 54, borderRadius: 8, objectFit: 'cover' }} /><div><h2 style={{ margin: 0, fontSize: 16 }}>{line.product.name}</h2><span style={{ fontSize: 12, color: '#64748B' }}>Product-specific order information</span></div></div>{line.fields.length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 18 }}>{line.fields.map(field => <CheckoutField key={field.id} field={field} value={line.selections[field.id]} onChange={value => setSelection(line, field.id, value)} uploading={uploadingKey === `${line.cart.id}:${field.id}`} onUpload={file => upload(line, file, field)} />)}</div>}<div style={{ marginBottom: 16 }}><label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 7 }}>How would you like this design implemented?</label><textarea rows={3} value={line.note} onChange={event => patchLine(line.cart.id, { note: event.target.value })} placeholder="Describe how you want your design done — colours, placement, style, wording, or any special instructions." style={{ ...inputStyle, resize: 'vertical' }} /></div><div><label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 7 }}>Artwork / design files <span style={{ fontWeight: 500, color: '#94A3B8' }}>(optional)</span></label><label style={{ display: 'block', border: '1.5px dashed #94A3B8', borderRadius: 10, padding: 14, cursor: uploadingKey ? 'wait' : 'pointer', background: '#F8FAFC', color: '#475569' }}>+ Upload artwork (PDF, image, AI, EPS or ZIP)<input hidden type="file" disabled={Boolean(uploadingKey)} accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.ai,.eps,.zip" onChange={(event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0]; if (file) upload(line, file); event.target.value = '' }} /></label>{line.cart.artworkName && line.design && <div style={{ fontSize: 12, color: '#047857', marginTop: 6 }}>✓ {line.cart.artworkName}</div>}{line.artwork.map(file => <div key={file.token} style={{ fontSize: 12, color: '#047857', marginTop: 6 }}>✓ {file.originalName}</div>)}</div></section>)}
           <button onClick={() => validateDetails() && setStep('delivery')} style={{ border: 0, borderRadius: 10, padding: 13, background: '#1D4ED8', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>Continue to Delivery →</button>
         </div>}
         {step === 'delivery' && <section style={cardStyle}><h2 style={{ margin: '0 0 18px', fontSize: 18 }}>Delivery Details</h2>
@@ -252,8 +274,10 @@ export function CheckoutDialog({ onClose }: { onClose: () => void }) {
           </div>
           {selectedAddrId === 'new' && <label style={{ display: 'flex', gap: 8, marginTop: 14, fontSize: 13, color: '#475569' }}><input type="checkbox" checked={saveAddress} onChange={event => setSaveAddress(event.target.checked)} /> Save this address to my account for next time</label>}
           <div style={{ display: 'flex', gap: 9, marginTop: 18 }}><button onClick={() => setStep('details')} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #E2E8F0', background: '#fff' }}>← Back</button><button disabled={!deliveryValid} onClick={() => setStep('payment')} style={{ flex: 2, padding: 12, borderRadius: 9, border: 0, background: '#1D4ED8', color: '#fff', fontWeight: 700, opacity: deliveryValid ? 1 : .5 }}>Continue to Payment →</button></div></section>}
-        {step === 'payment' && <section style={cardStyle}><h2 style={{ margin: '0 0 8px', fontSize: 18 }}>Payment Method</h2>{requiresDeposit ? <div style={{ padding: 16, border: '2px solid #1D4ED8', borderRadius: 10, background: '#EFF6FF' }}><strong style={{ fontSize: 15 }}>Pay {depositPct}% deposit now</strong><div style={{ fontSize: 13, color: '#334155', marginTop: 10, lineHeight: 1.9 }}><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Order total</span><span>AED {estimatedTotal.toFixed(2)}</span></div><div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: '#1D4ED8' }}><span>Deposit due now</span><span>AED {depositDue.toFixed(2)}</span></div><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Balance (billed later)</span><span>AED {balanceLater.toFixed(2)}</span></div></div><p style={{ fontSize: 12, color: '#64748B', margin: '12px 0 0' }}>These items are made to order and can't be shown as an on-screen proof, so we collect a {depositPct}% deposit now. Our team finalises the artwork with you over WhatsApp or email and invoices the remaining balance.</p></div> : <><p style={{ color: '#64748B', fontSize: 13, margin: '0 0 16px' }}>Online card and wallet payments will appear after a secure payment provider is connected.</p>{([{ id: 'cash_on_delivery', label: 'Cash on Delivery', help: 'Pay when your order is delivered.' }, { id: 'bank_transfer', label: 'Bank Transfer', help: 'Your order stays pending until the transfer is confirmed.' }] as const).map(method => <label key={method.id} style={{ display: 'flex', gap: 11, padding: 14, border: `2px solid ${payment === method.id ? '#1D4ED8' : '#E2E8F0'}`, borderRadius: 10, marginBottom: 10, cursor: 'pointer', background: payment === method.id ? '#EFF6FF' : '#fff' }}><input type="radio" checked={payment === method.id} onChange={() => setPayment(method.id)} /><span><strong>{method.label}</strong><small style={{ display: 'block', color: '#64748B', marginTop: 3 }}>{method.help}</small></span></label>)}</>}<div style={{ display: 'flex', gap: 9, marginTop: 18 }}><button onClick={() => setStep('delivery')} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #E2E8F0', background: '#fff' }}>← Back</button><button onClick={() => setStep('review')} style={{ flex: 2, padding: 12, borderRadius: 9, border: 0, background: '#1D4ED8', color: '#fff', fontWeight: 700 }}>Review Order →</button></div></section>}
-        {step === 'review' && <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}><section style={cardStyle}><h2 style={{ margin: '0 0 12px', fontSize: 16 }}>Delivery</h2><div style={{ fontSize: 14, lineHeight: 1.6 }}>{address.fullName} · {address.phone}<br />{address.line1}{address.line2 && `, ${address.line2}`}<br />{address.city}, {address.emirate}, UAE</div></section><section style={cardStyle}><h2 style={{ margin: '0 0 12px', fontSize: 16 }}>Items and specifications</h2>{lines.map(line => <div key={line.cart.id} style={{ padding: '10px 0', borderBottom: '1px solid #F1F5F9' }}><strong>{line.product.name} × {line.cart.qty}</strong>{[...(line.cart.selections ?? []), ...line.fields.map(field => ({ fieldId: field.id, value: line.selections[field.id] }))].map(selection => { const field = mapCatalogFields(line.product).find(candidate => candidate.id === selection.fieldId); return field && selection.value ? <div key={selection.fieldId} style={{ fontSize: 12, color: '#64748B', marginTop: 3 }}>{field.label}: {asValues(selection.value).map(value => field.options.find(option => option.value === value)?.label ?? value).join(', ')}</div> : null })}<div style={{ fontSize: 12, color: '#047857', marginTop: 4 }}>{line.artwork.length} artwork file{line.artwork.length === 1 ? '' : 's'} attached</div></div>)}</section><div style={{ display: 'flex', gap: 9 }}><button onClick={() => setStep('payment')} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #E2E8F0', background: '#fff' }}>← Back</button><button disabled={placing} onClick={placeOrder} style={{ flex: 2, padding: 13, borderRadius: 9, border: 0, background: placing ? '#64748B' : '#1D4ED8', color: '#fff', fontWeight: 700 }}>{placing ? 'Placing order…' : requiresDeposit ? `Pay deposit · AED ${depositDue.toFixed(2)}` : `Place Order · AED ${estimatedTotal.toFixed(2)}`}</button></div></div>}
+        {step === 'payment' && <section style={cardStyle}><h2 style={{ margin: '0 0 8px', fontSize: 18 }}>Payment Method</h2>{requiresDeposit && <div style={{ padding: 16, borderRadius: 10, background: '#EFF6FF', marginBottom: 16 }}><strong style={{ fontSize: 15 }}>{depositPct}% deposit to start</strong><div style={{ fontSize: 13, color: '#334155', marginTop: 10, lineHeight: 1.9 }}><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Order total</span><span>AED {estimatedTotal.toFixed(2)}</span></div><div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: '#1D4ED8' }}><span>Deposit due now</span><span>AED {depositDue.toFixed(2)}</span></div><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Balance (billed later)</span><span>AED {balanceLater.toFixed(2)}</span></div></div><p style={{ fontSize: 12.5, color: '#475569', margin: '12px 0 0' }}>These items are made to order. We finish the artwork with you and ask for the balance afterwards.</p></div>}
+          {methods.map(m => <label key={m.id} style={{ display: 'flex', gap: 11, padding: 14, border: `2px solid ${method === m.id ? '#1D4ED8' : '#E2E8F0'}`, borderRadius: 10, marginBottom: 10, cursor: 'pointer', background: method === m.id ? '#EFF6FF' : '#fff' }}><input type="radio" name="payment" checked={method === m.id} onChange={() => setPayment(m.id)} /><span><strong>{m.label}</strong><small style={{ display: 'block', color: '#475569', marginTop: 3 }}>{m.help}</small></span></label>)}
+          <div style={{ display: 'flex', gap: 9, marginTop: 18 }}><button onClick={() => setStep('delivery')} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #E2E8F0', background: '#fff' }}>← Back</button><button onClick={() => setStep('review')} style={{ flex: 2, padding: 12, borderRadius: 9, border: 0, background: '#1D4ED8', color: '#fff', fontWeight: 700 }}>Review Order →</button></div></section>}
+        {step === 'review' && <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}><section style={cardStyle}><h2 style={{ margin: '0 0 12px', fontSize: 16 }}>Delivery</h2><div style={{ fontSize: 14, lineHeight: 1.6 }}>{address.fullName} · {address.phone}<br />{address.line1}{address.line2 && `, ${address.line2}`}<br />{address.city}, {address.emirate}, UAE</div></section><section style={cardStyle}><h2 style={{ margin: '0 0 12px', fontSize: 16 }}>Items and specifications</h2>{lines.map(line => <div key={line.cart.id} style={{ padding: '10px 0', borderBottom: '1px solid #F1F5F9' }}><strong>{line.product.name} × {line.cart.qty}</strong>{[...(line.cart.selections ?? []), ...line.fields.map(field => ({ fieldId: field.id, value: line.selections[field.id] }))].map(selection => { const field = mapCatalogFields(line.product).find(candidate => candidate.id === selection.fieldId); return field && selection.value ? <div key={selection.fieldId} style={{ fontSize: 12, color: '#64748B', marginTop: 3 }}>{field.label}: {asValues(selection.value).map(value => field.options.find(option => option.value === value)?.label ?? value).join(', ')}</div> : null })}{attached(line).length > 0 && <div style={{ fontSize: 12, color: '#047857', marginTop: 4 }}>✓ {attached(line).join(', ')}</div>}</div>)}</section><div style={{ display: 'flex', gap: 9 }}><button onClick={() => setStep('payment')} style={{ flex: 1, padding: 12, borderRadius: 9, border: '1px solid #E2E8F0', background: '#fff' }}>← Back</button><button disabled={placing} onClick={placeOrder} style={{ flex: 2, padding: 13, borderRadius: 9, border: 0, background: placing ? '#64748B' : '#1D4ED8', color: '#fff', fontWeight: 700 }}>{placing ? 'Placing order…' : method === 'card' ? `Place order and pay AED ${depositDue.toFixed(2)}` : `Place Order · AED ${estimatedTotal.toFixed(2)}`}</button></div></div>}
       </main>
       <aside style={{ ...cardStyle, height: 'fit-content', position: 'sticky', top: 24 }}><h3 style={{ margin: '0 0 14px', fontSize: 16 }}>Order Summary</h3>{lines.map(line => <div key={line.cart.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 9 }}><span>{line.product.name} × {line.cart.qty}</span><strong>AED {linePrice(line).toFixed(2)}</strong></div>)}<div style={{ borderTop: '1px solid #E2E8F0', paddingTop: 11, marginTop: 10, display: 'grid', gap: 7, fontSize: 13 }}><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Net amount</span><span>AED {net.toFixed(2)}</span></div><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{shopVat.enabled ? `VAT included (${shopVat.ratePercent}%)` : 'No VAT'}</span><span>AED {vat.toFixed(2)}</span></div><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 17, fontWeight: 800, paddingTop: 8, borderTop: '1px solid #F1F5F9' }}><span>Total</span><span>AED {estimatedTotal.toFixed(2)}</span></div></div></aside>
     </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid, Btn } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { useAuth } from '../lib/AuthContext'
 import { loadVatConfig, type VatConfig } from '../lib/tax'
 
@@ -30,7 +30,7 @@ function Modal({ item, countries, onClose, onSaved }: { item: Partial<TaxRate> |
       if (item?.id) await api.patch(`/tax-rates/${item.id}`, { name, rate: Number(rate), isActive })
       else          await api.post('/tax-rates', body)
       onSaved(); onClose()
-    } catch (e: any) { setErr(e?.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -74,7 +74,7 @@ function VatSettings({ defaultRate }: { defaultRate: TaxRate | undefined }) {
   const save = async (patch: Partial<Pick<VatConfig, 'enabled' | 'pricing'>>) => {
     setSaving(true); setMsg('')
     try { await api.patch('/tax/config', patch); setCfg(await loadVatConfig(true)); setMsg('Saved') }
-    catch (e: any) { setMsg(e?.message ?? 'Save failed') }
+    catch (e) { setMsg(errorText(e, 'Save failed')) }
     finally { setSaving(false) }
   }
   if (!cfg) return null
@@ -139,13 +139,13 @@ export function TaxRatesPage() {
   const del = async (id: string, name: string) => {
     if (!confirm(`Delete tax rate "${name}"?`)) return
     try { await api.delete(`/tax-rates/${id}`); load() }
-    catch (e: any) { alert(e?.message ?? 'Delete failed') }
+    catch (e) { alert(errorText(e, 'Delete failed')) }
   }
 
   const makeDefault = async (r: TaxRate) => {
     if (!confirm(`Use "${r.name}" (${Number(r.rate)}%) as the VAT rate for all sales?`)) return
     try { await api.patch(`/tax-rates/${r.id}`, { isDefault: true }); load() }
-    catch (e: any) { alert(e?.message ?? 'Update failed') }
+    catch (e) { alert(errorText(e, 'Update failed')) }
   }
 
   const btnS: React.CSSProperties = { fontSize: 12, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontFamily: FONT }

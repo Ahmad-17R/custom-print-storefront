@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { updateMyAccount } from '../../lib/api'
+import { errorText, updateMyAccount } from '../../lib/api'
 import { useAuth } from '../lib/AuthContext'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
 
 export function AccountSettingsModal({ onClose }: { onClose: () => void }) {
-  const { user, logout } = useAuth()
+  const { user, setUser } = useAuth()
   const [username, setUsername] = useState(user?.employeeNo ?? '')
   const [current, setCurrent]   = useState('')
   const [newPass, setNewPass]   = useState('')
@@ -20,17 +20,16 @@ export function AccountSettingsModal({ onClose }: { onClose: () => void }) {
     setSaving(true); setErr(''); setOk('')
     try {
       const usernameChanged = username.trim() && username.trim() !== user?.employeeNo
-      await updateMyAccount({
+      const { employee } = await updateMyAccount({
         currentPassword: current,
         ...(usernameChanged ? { newUsername: username.trim() } : {}),
         ...(newPass ? { newPassword: newPass } : {}),
         ...(posPass ? { newPosPassword: posPass } : {}),
       })
-      setOk('Saved.')
-      // If they changed their username or password, force a fresh login for a clean token
-      if (usernameChanged || newPass) { setTimeout(() => logout(), 1200) }
-      else { setCurrent(''); setNewPass(''); setPosPass('') }
-    } catch (e: any) { setErr(e?.message ?? 'Failed to save') }
+      setUser(employee)
+      setOk(newPass ? 'Saved. Any other device you were signed in on is now signed out.' : 'Saved.')
+      setCurrent(''); setNewPass(''); setPosPass('')
+    } catch (e) { setErr(errorText(e, 'Failed to save')) }
     finally { setSaving(false) }
   }
 
@@ -48,7 +47,7 @@ export function AccountSettingsModal({ onClose }: { onClose: () => void }) {
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <label>{lbl('Username (login)')}<input style={inp} value={username} onChange={e => setUsername(e.target.value)} placeholder="e.g. SuperAdmin" /></label>
-          <label>{lbl('New Password', 'blank = keep')}<input type="password" style={inp} value={newPass} onChange={e => setNewPass(e.target.value)} placeholder="New account password" /></label>
+          <label>{lbl('New Password', '8+ characters, blank = keep')}<input type="password" style={inp} value={newPass} onChange={e => setNewPass(e.target.value)} placeholder="New account password" autoComplete="new-password" /></label>
           <label>{lbl('New POS Password', 'blank = keep')}<input type="password" style={inp} value={posPass} onChange={e => setPosPass(e.target.value)} placeholder="Separate password for the POS counter" /></label>
           <div style={{ borderTop: '1px solid #F1F5F9', paddingTop: 14 }}>
             <label>{lbl('Current Password', 'required to confirm')}<input type="password" style={inp} value={current} onChange={e => setCurrent(e.target.value)} placeholder="Your current password" /></label>

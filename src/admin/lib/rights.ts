@@ -13,6 +13,7 @@ export const PAGE_RIGHTS: RightGroup[] = [
     { key: 'categories', label: 'Categories' },
     { key: 'brands', label: 'Brands' },
     { key: 'storefront', label: 'Storefront' },
+    { key: 'reviews', label: 'Reviews & Questions' },
   ]},
   { section: 'Orders (Online)', items: [
     { key: 'orders', label: 'All Orders' },
@@ -25,6 +26,7 @@ export const PAGE_RIGHTS: RightGroup[] = [
     { key: 'walk-in-customers', label: 'Customers' },
     { key: 'customer-groups', label: 'Customer Types & Special Rates' },
     { key: 'quotations', label: 'Quotations' },
+    { key: 'enquiries', label: 'Enquiries & Consultations' },
     { key: 'walk-in-sales', label: 'Walk-in Sales' },
     { key: 'order-handling', label: 'Order Handling (Walk-in)' },
     { key: 'order-summary', label: 'Order Summary' },
@@ -40,6 +42,8 @@ export const PAGE_RIGHTS: RightGroup[] = [
     { key: 'warehouses', label: 'Warehouses' },
     { key: 'stock-adjustments', label: 'Adjustments' },
     { key: 'stock-transfers', label: 'Transfers' },
+    { key: 'lots', label: 'Lots & Batches' },
+    { key: 'serials', label: 'Serial Numbers' },
   ]},
   { section: 'Procurement', items: [
     { key: 'suppliers', label: 'Suppliers' },
@@ -64,6 +68,7 @@ export const PAGE_RIGHTS: RightGroup[] = [
     { key: 'attendance', label: 'Attendance' },
     { key: 'leave', label: 'Leave Requests' },
     { key: 'payroll', label: 'Payroll Runs' },
+    { key: 'applicants', label: 'Applicants' },
     { key: 'shifts', label: 'Work Shifts' },
     { key: 'advances', label: 'Employee Advances' },
   ]},
@@ -71,6 +76,7 @@ export const PAGE_RIGHTS: RightGroup[] = [
     { key: 'reports', label: 'Financial Reports' },
     { key: 'accounts', label: 'Chart of Accounts' },
     { key: 'journals', label: 'Journal Entries' },
+    { key: 'cheques', label: 'Cheques' },
     { key: 'bank-accounts', label: 'Bank Accounts' },
     { key: 'tax-rates', label: 'Tax Rates' },
     { key: 'fiscal-periods', label: 'Fiscal Periods' },
@@ -85,11 +91,14 @@ export const PAGE_RIGHTS: RightGroup[] = [
   ]},
   { section: 'Analytics', items: [
     { key: 'kpi', label: 'KPI Scorecards' },
+    { key: 'scheduled-reports', label: 'Scheduled Reports' },
   ]},
   { section: 'System', items: [
     { key: 'users', label: 'Users & Roles' },
     { key: 'audit', label: 'Audit Trail' },
     { key: 'notifications', label: 'Alerts & Notifications' },
+    { key: 'email-templates', label: 'Messages & Email Templates' },
+    { key: 'webhooks', label: 'Webhooks' },
     { key: 'settings', label: 'Company Settings' },
   ]},
 ]

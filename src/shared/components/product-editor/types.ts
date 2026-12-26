@@ -1,6 +1,5 @@
 // Core types for the config-driven product customization canvas engine.
 
-export type ProductShape = "flat" | "wraparound";
 export type CanvasShape = "rectangle" | "rounded" | "circle" | "oval";
 
 export interface GradientStop {
@@ -12,25 +11,6 @@ export interface GradientConfig {
   type: "linear" | "radial";
   angle: number; // degrees, used for linear
   stops: GradientStop[]; // always exactly 2 for now
-}
-
-// ── Print option types ────────────────────────────────────────────────────────
-
-export interface PrintOptionChoice {
-  id: string;
-  label: string;
-  description?: string;
-  priceDelta?: number;  // added to base price; 0 or omitted = included
-  tag?: string;         // e.g. "Recommended"
-}
-
-export interface PrintOptionGroup {
-  id: string;
-  label: string;
-  required: boolean;
-  type: "radio" | "select"; // radio = visual card list, select = dropdown
-  defaultChoice: string;    // choice id
-  choices: PrintOptionChoice[];
 }
 
 // ── Template types ────────────────────────────────────────────────────────────
@@ -46,18 +26,13 @@ export interface TemplateZone {
 
 export interface ProductTemplate {
   label: string;
-  shape: ProductShape;
   canvasShape: CanvasShape;   // how the editing surface is clipped
-  cornerRadius?: number;      // mm, only used when canvasShape = "rounded"
-  unit: "mm";
-  dpi: number;
+  cornerRadius: number;       // mm, only used when canvasShape = "rounded"
+  dpi: number;                // of the print file
+  pxPerMm: number;            // of the editing surface at 100% zoom
+  folds: number;              // fold lines to show (evenly spread)
   zones: TemplateZone[];
-  basePrice: number;          // AED, base price for the minimum quantity
-  quantities: number[];       // available order quantities
-  printOptions: PrintOptionGroup[];
 }
-
-export type TemplateMap = Record<string, ProductTemplate>;
 
 // ── Layer types ───────────────────────────────────────────────────────────────
 
@@ -108,12 +83,12 @@ export type Layer = TextLayer | ImageLayer | ShapeLayer;
 
 export type DragMode = "move" | "resize" | "rotate";
 
-export interface DragState {
-  mode: DragMode;
-  id: string;
-  startX: number;
-  startY: number;
-  orig: Layer;
-  rectLeft: number;
-  rectTop: number;
+// Everything the customer has put on the design, per side ("<zone id>")
+export interface EditorState {
+  layers: Record<string, Layer[]>;
+  bg: Record<string, string>;
+  bgGradient: Record<string, GradientConfig | null>;
+  bgImage: Record<string, string | null>;
+  bgMode: Record<string, "Solid" | "Gradient" | "Image">;
+  bgTransform: Record<string, { scale: number; offsetX: number; offsetY: number }>;
 }

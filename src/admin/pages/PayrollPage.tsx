@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { AdminLayout, Table, Btn, SearchInput, Badge, StatCard, StatGrid } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { AdminLayout, Table, Btn, Badge, StatCard, StatGrid } from '../components/AdminLayout'
+import { api, errorText } from '../../lib/api'
 import { monthStart, monthEnd } from '../lib/date'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -25,7 +25,7 @@ const STATUS_LABEL: Record<string, string> = { draft: 'Draft', processing: 'Proc
 const STATUS_COLOR: Record<string, string> = { draft: '#64748B', processing: '#F59E0B', approved: '#1D4ED8', paid: '#10B981', cancelled: '#EF4444' }
 const STATUS_NEXT: Record<string, string>  = { processing: 'approved', approved: 'paid' }
 
-const fmt = (v: any) => `AED ${Number(v).toFixed(2)}`
+const fmt = (v: string | number) => `AED ${Number(v).toFixed(2)}`
 const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', border: '1px solid #E2E8F0', borderRadius: 8, fontSize: 13, fontFamily: FONT, boxSizing: 'border-box' as const, outline: 'none' }
 const lbl = (t: string) => <div style={{ fontSize: 12, fontWeight: 600, color: '#64748B', marginBottom: 4, fontFamily: FONT }}>{t}</div>
 
@@ -44,8 +44,8 @@ function NewRunModal({ countries, onClose, onSaved }: { countries: Country[]; on
     try {
       await api.post('/payroll-runs', { countryId, periodStart, periodEnd })
       onSaved(); onClose()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed')
+    } catch (e) {
+      setErr(errorText(e, 'Failed'))
     } finally { setSaving(false) }
   }
 
@@ -108,7 +108,7 @@ function RunDrawer({ run, onClose, onUpdate }: { run: PayrollRun; onClose: () =>
     setActing(true)
     try {
       const r = await api.patch<PayrollRun>(`/payroll-runs/${run.id}/status`, { status: next })
-      const full = await reload(); onUpdate(r)
+      await reload(); onUpdate(r)
     } finally { setActing(false) }
   }
 
@@ -122,7 +122,6 @@ function RunDrawer({ run, onClose, onUpdate }: { run: PayrollRun; onClose: () =>
 
   const slips = detail?.payslips ?? []
   const approvedSlips = slips.filter(p => p.status === 'approved')
-  const totalNet = slips.reduce((s, p) => s + Number(p.netPay), 0)
   const approvedNet = approvedSlips.reduce((s, p) => s + Number(p.netPay), 0)
 
   const SLIP_COLS = [
@@ -304,7 +303,7 @@ export function PayrollPage() {
       {loading ? (
         <div style={{ padding: 40, textAlign: 'center', color: '#94A3B8', fontFamily: FONT }}>Loading…</div>
       ) : (
-        <Table columns={COLS} rows={rows} onRowClick={row => { const run = filtered.find(r => r.id === (row as any).__id); if (run) setSelected(run) }} />
+        <Table columns={COLS} rows={rows} onRowClick={row => { const run = filtered.find(r => r.id === row.__id); if (run) setSelected(run) }} />
       )}
 
       {showNew && <NewRunModal countries={countries} onClose={() => setShowNew(false)} onSaved={load} />}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom'
+import { DocButtons } from '../components/DocButtons'
 import { api, catalogImageUrl } from '../../lib/api'
 import type { AdminOrderDetail } from '../components/AdminOrderDetails'
 
@@ -54,8 +55,8 @@ export function InvoiceDocumentPage() {
 
   const comp = cfg?.company
   const s = cfg?.settings ?? {}
-  const companyName = comp?.name ?? 'MyPrintingWorld'
-  const companyTrn = s.trn || comp?.registrationNo || ''
+  const companyName = s.invoiceIssuerName || comp?.name || 'MyPrintingWorld'
+  const companyTrn = s.vatNumber || s.trn || ''
   const companyAddr = s.address || 'United Arab Emirates'
   const companyPhone = s.phone || ''
   const custTrn = order.customer?.trn || ''
@@ -69,7 +70,8 @@ export function InvoiceDocumentPage() {
       <div className="no-print" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '14px 20px', background: '#fff', borderBottom: '1px solid #E2E8F0', position: 'sticky', top: 0, zIndex: 10 }}>
         <button onClick={() => navigate(-1)} style={{ border: '1px solid #CBD5E1', background: '#fff', borderRadius: 8, padding: '8px 14px', cursor: 'pointer', fontSize: 13 }}>← Back</button>
         <div style={{ fontWeight: 700, color: '#0F172A' }}>{title} · {docNumber}</div>
-        <button onClick={() => window.print()} style={{ marginLeft: 'auto', border: 'none', background: '#1D4ED8', color: '#fff', borderRadius: 8, padding: '8px 18px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Print / Save as PDF</button>
+        {doc && <div style={{ marginLeft: 'auto' }}><DocButtons path={`/order-invoices/${doc.id}`} filename={doc.invoiceNumber} email={order.contactEmail ?? order.customer?.email} einvoice /></div>}
+        <button onClick={() => window.print()} style={{ marginLeft: doc ? 0 : 'auto', border: 'none', background: '#1D4ED8', color: '#fff', borderRadius: 8, padding: '8px 18px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Print / Save as PDF</button>
       </div>
 
       <div className="invoice-sheet" style={{ position: 'relative', maxWidth: 780, margin: '24px auto', background: '#fff', boxShadow: '0 4px 24px rgba(0,0,0,0.08)', borderRadius: 6, padding: 48, color: '#0F172A', overflow: 'hidden' }}>

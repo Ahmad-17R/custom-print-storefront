@@ -1,5 +1,4 @@
-import React, { useState, useRef, useCallback, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo } from "react";
 import {
   Type, Image as ImageIcon, Square, Trash2, Copy,
   ChevronUp, ChevronDown, Download, RotateCw, Undo2, Redo2,
@@ -7,10 +6,8 @@ import {
   AlignRight, Bold, Italic, Underline, FlipHorizontal, FlipVertical,
   Layers, Palette, ShoppingCart,
 } from "lucide-react";
-import { TEMPLATES } from "./templates";
-import type { Layer, TextLayer, ImageLayer, ShapeLayer, DragState, DragMode, GradientConfig } from "./types";
-
-const PX_PER_MM = 4;
+import { renderZone, toPng } from "./render";
+import type { EditorState, Layer, TextLayer, ImageLayer, ShapeLayer, DragMode, GradientConfig, ProductTemplate } from "./types";
 
 const FONTS = [
   { label: "Arial", value: "Arial, sans-serif" },
@@ -42,27 +39,6 @@ function gradientToCss(g: GradientConfig): string {
   return g.type === "radial"
     ? `radial-gradient(circle at center, ${stops})`
     : `linear-gradient(${g.angle}deg, ${stops})`;
-}
-
-function applyGradientToCanvas(
-  ctx: CanvasRenderingContext2D,
-  g: GradientConfig,
-  w: number,
-  h: number,
-  x = 0,
-  y = 0
-) {
-  let grad: CanvasGradient;
-  if (g.type === "radial") {
-    const cx = x + w / 2, cy = y + h / 2;
-    grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) / 2);
-  } else {
-    const rad = ((g.angle - 90) * Math.PI) / 180;
-    const dx = Math.cos(rad) * w / 2, dy = Math.sin(rad) * h / 2;
-    grad = ctx.createLinearGradient(x + w / 2 - dx, y + h / 2 - dy, x + w / 2 + dx, y + h / 2 + dy);
-  }
-  g.stops.forEach((s) => grad.addColorStop(s.position / 100, s.color));
-  return grad;
 }
 
 const DEFAULT_GRADIENT: GradientConfig = {
@@ -158,48 +134,99 @@ function GradientEditor({ gradient, onChange }: { gradient: GradientConfig; onCh
 type ToolTab = "text" | "image" | "shape" | "background" | "layers";
 
 interface ProductEditorProps {
-  initialProductType?: string;
+  template: ProductTemplate;
+  initial?: EditorState | null;   // a design opened again
+  price?: number;
+  onNext: (state: EditorState) => Promise<void>;
 }
 
-export default function ProductEditor({ initialProductType = "business_card" }: ProductEditorProps) {
-  const [productType] = useState(initialProductType);
-  const template = TEMPLATES[productType];
+export default function ProductEditor({ template, initial, price, onNext }: ProductEditorProps) {
   const [activeZoneId, setActiveZoneId] = useState(template.zones[0].id);
-  const [layersByZone, setLayersByZone] = useState<Record<string, Layer[]>>({});
-  const [bgByZone, setBgByZone] = useState<Record<string, string>>({});
-  const [bgGradientByZone, setBgGradientByZone] = useState<Record<string, GradientConfig | null>>({});
-  const [bgImageByZone, setBgImageByZone] = useState<Record<string, string | null>>({});
-  const [bgModeByZone, setBgModeByZone] = useState<Record<string, "Solid" | "Gradient" | "Image">>({});
-  const [bgImageTransformByZone, setBgImageTransformByZone] = useState<Record<string, { scale: number; offsetX: number; offsetY: number }>>({});
+  const [layersByZone, setLayersByZone] = useState<EditorState["layers"]>(initial?.layers ?? {});
+  const [bgByZone, setBgByZone] = useState<EditorState["bg"]>(initial?.bg ?? {});
+  const [bgGradientByZone, setBgGradientByZone] = useState<EditorState["bgGradient"]>(initial?.bgGradient ?? {});
+  const [bgImageByZone, setBgImageByZone] = useState<EditorState["bgImage"]>(initial?.bgImage ?? {});
+  const [bgModeByZone, setBgModeByZone] = useState<EditorState["bgMode"]>(initial?.bgMode ?? {});
+  const [bgImageTransformByZone, setBgImageTransformByZone] = useState<EditorState["bgTransform"]>(initial?.bgTransform ?? {});
   const bgDragState = useRef<{ startX: number; startY: number; origOffX: number; origOffY: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<ToolTab>("text");
   const [zoom, setZoom] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
 
-
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
-  const dragState = useRef<DragState | null>(null);
-  const idCounter = useRef(1);
-  const nextId = () => `layer_${idCounter.current++}`;
-
-  useEffect(() => {
-    const t = TEMPLATES[productType];
-    setActiveZoneId(t.zones[0].id);
-    setSelectedId(null);
-  }, [productType]);
+  const nextId = () => crypto.randomUUID();
 
   const zone = template.zones.find((z) => z.id === activeZoneId)!;
-  const zoneKey = `${productType}:${activeZoneId}`;
+  const zoneKey = zone.id;
   const layers = layersByZone[zoneKey] || [];
   const canvasBg = bgByZone[zoneKey] || "#ffffff";
   const canvasBgGradient = bgGradientByZone[zoneKey] ?? null;
   const canvasBgImage = bgImageByZone[zoneKey] ?? null;
   const canvasBgTransform = bgImageTransformByZone[zoneKey] ?? { scale: 100, offsetX: 50, offsetY: 50 };
 
-  const canvasW = zone.width * PX_PER_MM;
-  const canvasH = zone.height * PX_PER_MM;
-  const safetyPx = (zone.bleed + zone.safety) * PX_PER_MM;
+  const canvasW = zone.width * template.pxPerMm;
+  const canvasH = zone.height * template.pxPerMm;
+  const safetyPx = (zone.bleed + zone.safety) * template.pxPerMm;
+
+  // Zoom at which the whole side fits the window
+  const fitZoom = useCallback(() => {
+    const box = viewportRef.current;
+    return box ? Math.max(0.1, Math.min(1, (box.clientWidth - 96) / canvasW, (box.clientHeight - 96) / canvasH)) : 1;
+  }, [canvasW, canvasH]);
+  useLayoutEffect(() => { setZoom(fitZoom()); }, [fitZoom]);
+
+  // ── Undo / redo ───────────────────────────────────────────────────────────
+
+  const state = useMemo<EditorState>(() => ({
+    layers: layersByZone, bg: bgByZone, bgGradient: bgGradientByZone, bgImage: bgImageByZone, bgMode: bgModeByZone, bgTransform: bgImageTransformByZone,
+  }), [layersByZone, bgByZone, bgGradientByZone, bgImageByZone, bgModeByZone, bgImageTransformByZone]);
+  const [past, setPast] = useState<EditorState[]>([]);
+  const [future, setFuture] = useState<EditorState[]>([]);
+  const settled = useRef(state);
+  const changed = () => (Object.keys(state) as (keyof EditorState)[]).some((k) => state[k] !== settled.current[k]);
+  // One step per pause, so a drag or a typed word is undone in one go
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!changed()) return;
+      const before = settled.current;
+      settled.current = state;
+      setPast((p) => [...p.slice(-49), before]);
+      setFuture([]);
+    }, 350);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `changed` only reads `state`
+  }, [state]);
+  const restore = (to: EditorState) => {
+    settled.current = to;
+    setLayersByZone(to.layers); setBgByZone(to.bg); setBgGradientByZone(to.bgGradient); setBgImageByZone(to.bgImage); setBgModeByZone(to.bgMode); setBgImageTransformByZone(to.bgTransform);
+  };
+  const undo = () => {
+    const unsettled = changed(), to = unsettled ? settled.current : past.at(-1);
+    if (!to) return;
+    if (!unsettled) setPast((p) => p.slice(0, -1));
+    setFuture((f) => (unsettled ? [state] : [state, ...f]));
+    restore(to);
+  };
+  const redo = () => {
+    if (!future.length || changed()) return;
+    setPast((p) => [...p, state]);
+    setFuture((f) => f.slice(1));
+    restore(future[0]);
+  };
+  // On the window: a button that turns itself off (Undo at the first step) drops the focus out of the editor
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase(), typing = /^(input|textarea)$/i.test((e.target as HTMLElement).tagName);
+      if (typing || !(e.ctrlKey || e.metaKey) || (key !== "z" && key !== "y")) return;
+      e.preventDefault();
+      if (key === "y" || e.shiftKey) redo(); else undo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   const setLayers = (updater: Layer[] | ((cur: Layer[]) => Layer[])) => {
     setLayersByZone((prev) => {
@@ -299,10 +326,8 @@ export default function ProductEditor({ initialProductType = "business_card" }: 
       const idx = sorted.findIndex((l) => l.id === id);
       const swapIdx = dir === "up" ? idx + 1 : idx - 1;
       if (swapIdx < 0 || swapIdx >= sorted.length) return cur;
-      const tmp = sorted[idx].z;
-      sorted[idx].z = sorted[swapIdx].z;
-      sorted[swapIdx].z = tmp;
-      return sorted;
+      const a = sorted[idx], b = sorted[swapIdx];
+      return sorted.map((l) => (l === a ? { ...l, z: b.z } : l === b ? { ...l, z: a.z } : l));
     });
   };
 
@@ -311,41 +336,20 @@ export default function ProductEditor({ initialProductType = "business_card" }: 
   const onPointerDownLayer = (e: React.PointerEvent, layer: Layer, mode: DragMode) => {
     e.stopPropagation();
     setSelectedId(layer.id);
-    const rect = canvasRef.current!.getBoundingClientRect();
-    dragState.current = {
-      mode, id: layer.id,
-      startX: e.clientX, startY: e.clientY,
-      orig: { ...layer },
-      rectLeft: rect.left, rectTop: rect.top,
+    const rect = canvasRef.current!.getBoundingClientRect(), { clientX, clientY } = e;
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - clientX) / zoom, dy = (ev.clientY - clientY) / zoom;
+      if (mode === "move") updateLayer(layer.id, { x: layer.x + dx, y: layer.y + dy });
+      else if (mode === "resize") updateLayer(layer.id, { w: Math.max(20, layer.w + dx), h: Math.max(16, layer.h + dy) });
+      else {
+        const cx = rect.left + (layer.x + layer.w / 2) * zoom, cy = rect.top + (layer.y + layer.h / 2) * zoom;
+        updateLayer(layer.id, { rotation: Math.round((Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180) / Math.PI + 90) });
+      }
     };
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
+    const onUp = () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
   };
-
-  const onPointerMove = useCallback((e: PointerEvent) => {
-    const ds = dragState.current;
-    if (!ds) return;
-    const dx = (e.clientX - ds.startX) / zoom;
-    const dy = (e.clientY - ds.startY) / zoom;
-    if (ds.mode === "move") {
-      updateLayer(ds.id, { x: ds.orig.x + dx, y: ds.orig.y + dy });
-    } else if (ds.mode === "resize") {
-      updateLayer(ds.id, { w: Math.max(20, ds.orig.w + dx), h: Math.max(16, ds.orig.h + dy) });
-    } else if (ds.mode === "rotate") {
-      const cx = ds.rectLeft + (ds.orig.x + ds.orig.w / 2) * zoom;
-      const cy = ds.rectTop + (ds.orig.y + ds.orig.h / 2) * zoom;
-      const angle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
-      updateLayer(ds.id, { rotation: Math.round(angle + 90) });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zoom]);
-
-  const onPointerUp = useCallback(() => {
-    dragState.current = null;
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", onPointerUp);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const onPointerDownBgImage = (e: React.PointerEvent) => {
     e.stopPropagation();
@@ -375,215 +379,22 @@ export default function ProductEditor({ initialProductType = "business_card" }: 
 
   // ── Export ────────────────────────────────────────────────────────────────
 
-  const handleExport = async () => {
-    const mmToExportPx = template.dpi / 25.4;
-    const outW = Math.round(zone.width * mmToExportPx);
-    const outH = Math.round(zone.height * mmToExportPx);
-    const canvas = document.createElement("canvas");
-    canvas.width = outW;
-    canvas.height = outH;
-    const ctx = canvas.getContext("2d")!;
-    const scale = outW / canvasW;
-
-    // Clip to canvas shape
-    ctx.save();
-    ctx.beginPath();
-    if (template.canvasShape === "circle" || template.canvasShape === "oval") {
-      ctx.ellipse(outW / 2, outH / 2, outW / 2, outH / 2, 0, 0, Math.PI * 2);
-    } else if (template.canvasShape === "rounded") {
-      const r = (template.cornerRadius ?? 4) * (template.dpi / 25.4);
-      (ctx as unknown as { roundRect: (x: number, y: number, w: number, h: number, r: number) => void })
-        .roundRect(0, 0, outW, outH, r);
-    } else {
-      ctx.rect(0, 0, outW, outH);
-    }
-    ctx.clip();
-
-    // Background
-    if (canvasBgImage) {
-      await new Promise<void>((res) => {
-        const img = new Image();
-        img.onload = () => {
-          const t = canvasBgTransform;
-          // Replicate CSS background-size % + background-position %
-          const cssScale = t.scale / 100;
-          // background-size: N% means the image width = container width * N/100
-          const dw = outW * cssScale;
-          const dh = (img.height / img.width) * dw;
-          // background-position %: offset = (container - image) * pct/100
-          const dx = (outW - dw) * (t.offsetX / 100);
-          const dy = (outH - dh) * (t.offsetY / 100);
-          ctx.drawImage(img, dx, dy, dw, dh);
-          res();
-        };
-        img.onerror = () => res();
-        img.src = canvasBgImage;
-      });
-    } else {
-      ctx.fillStyle = canvasBgGradient
-        ? applyGradientToCanvas(ctx, canvasBgGradient, outW, outH)
-        : canvasBg;
-      ctx.fillRect(0, 0, outW, outH);
-    }
-
-    const sorted = [...layers].filter((l) => l.visible).sort((a, b) => a.z - b.z);
-    let pending = sorted.filter((l) => l.type === "image").length;
-
-    const drawNonImage = () => {
-      sorted.forEach((l) => {
-        ctx.save();
-        ctx.globalAlpha = l.opacity;
-        ctx.translate((l.x + l.w / 2) * scale, (l.y + l.h / 2) * scale);
-        ctx.rotate((l.rotation * Math.PI) / 180);
-
-        if (l.type === "shape") {
-          ctx.fillStyle = l.gradient
-            ? applyGradientToCanvas(ctx, l.gradient, l.w * scale, l.h * scale, -(l.w / 2) * scale, -(l.h / 2) * scale)
-            : l.fill;
-          const rx = (l.w / 2) * scale;
-          const ry = (l.h / 2) * scale;
-          const r = Math.min(l.borderRadius * scale, rx, ry);
-          ctx.beginPath();
-          if ((ctx as CanvasRenderingContext2D & { roundRect?: (...a: unknown[]) => void }).roundRect) {
-            (ctx as unknown as { roundRect: (x: number, y: number, w: number, h: number, r: number) => void })
-              .roundRect(-rx, -ry, rx * 2, ry * 2, r);
-          } else {
-            ctx.rect(-rx, -ry, rx * 2, ry * 2);
-          }
-          ctx.fill();
-        } else if (l.type === "text") {
-          const style = `${l.fontStyle} ${l.fontWeight} ${l.fontSize * scale}px ${l.fontFamily}`;
-          ctx.font = style;
-          ctx.fillStyle = l.color;
-          ctx.textAlign = l.textAlign as CanvasTextAlign;
-          ctx.textBaseline = "middle";
-          if (l.textDecoration === "underline") {
-            const metrics = ctx.measureText(l.text);
-            const tw = metrics.width;
-            const tx = l.textAlign === "center" ? -tw / 2 : l.textAlign === "right" ? -tw : 0;
-            ctx.fillRect(tx, l.fontSize * scale * 0.6, tw, Math.max(1, l.fontSize * scale * 0.08));
-          }
-          const tx = l.textAlign === "center" ? 0 : l.textAlign === "right" ? (l.w / 2) * scale : -(l.w / 2) * scale;
-          ctx.fillText(l.text, tx, 0);
-        }
-        ctx.restore();
-      });
-    };
-
-    if (pending === 0) { drawNonImage(); ctx.restore(); triggerDownload(canvas); return; }
-
-    const imgLayers = sorted.filter((l) => l.type === "image") as ImageLayer[];
-    imgLayers.forEach((l) => {
-      const img = new window.Image();
-      img.onload = () => {
-        ctx.save();
-        ctx.globalAlpha = l.opacity;
-        ctx.translate((l.x + l.w / 2) * scale, (l.y + l.h / 2) * scale);
-        ctx.rotate((l.rotation * Math.PI) / 180);
-        ctx.scale(l.flipH ? -1 : 1, l.flipV ? -1 : 1);
-        if (l.borderRadius > 0) {
-          const rw = (l.w / 2) * scale;
-          const rh = (l.h / 2) * scale;
-          const rx = Math.min((l.borderRadius / 100) * rw, rw);
-          const ry = Math.min((l.borderRadius / 100) * rh, rh);
-          ctx.beginPath();
-          ctx.ellipse(0, 0, rw, rh, 0, 0, Math.PI * 2);
-          if (l.borderRadius >= 50) {
-            ctx.clip();
-          } else {
-            ctx.beginPath();
-            (ctx as unknown as { roundRect: (x: number, y: number, w: number, h: number, radii: number[]) => void })
-              .roundRect(-rw, -rh, rw * 2, rh * 2, [Math.min(rx, ry)]);
-            ctx.clip();
-          }
-        }
-        ctx.drawImage(img, -(l.w / 2) * scale, -(l.h / 2) * scale, l.w * scale, l.h * scale);
-        ctx.restore();
-        pending -= 1;
-        if (pending === 0) { drawNonImage(); ctx.restore(); triggerDownload(canvas); }
-      };
-      img.src = l.src;
-    });
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true); setProblem("");
+    try { await work(); } catch (e) { setProblem(e instanceof Error ? e.message : "Something went wrong. Please try again."); }
+    finally { setBusy(false); }
   };
-
-  const triggerDownload = (canvas: HTMLCanvasElement) => {
+  const handleExport = () => run(async () => {
     const link = document.createElement("a");
-    link.download = `${productType}_${zone.id}_${template.dpi}dpi.png`;
-    link.href = canvas.toDataURL("image/png");
+    link.download = `${template.label}-${zone.label}.png`.replace(/[^\w.-]+/g, "-").toLowerCase();
+    link.href = URL.createObjectURL(await toPng(await renderZone(template, zone, state)));
     link.click();
-  };
-
-  // Render ANY zone (not just the active one) to a print-resolution PNG data URL.
-  const renderZoneToDataURL = async (z: typeof template.zones[number]): Promise<string> => {
-    const key = `${productType}:${z.id}`;
-    const zLayers = layersByZone[key] || [];
-    const zBg = bgByZone[key] || "#ffffff";
-    const zBgGrad = bgGradientByZone[key] ?? null;
-    const zBgImg = bgImageByZone[key] ?? null;
-    const zBgTf = bgImageTransformByZone[key] ?? { scale: 100, offsetX: 50, offsetY: 50 };
-    const zCanvasW = z.width * PX_PER_MM;
-    const mmToPx = template.dpi / 25.4;
-    const outW = Math.round(z.width * mmToPx);
-    const outH = Math.round(z.height * mmToPx);
-    const scale = outW / zCanvasW;
-    const canvas = document.createElement("canvas");
-    canvas.width = outW; canvas.height = outH;
-    const ctx = canvas.getContext("2d")!;
-
-    ctx.save(); ctx.beginPath();
-    if (template.canvasShape === "circle" || template.canvasShape === "oval") ctx.ellipse(outW / 2, outH / 2, outW / 2, outH / 2, 0, 0, Math.PI * 2);
-    else if (template.canvasShape === "rounded") (ctx as unknown as { roundRect: (x: number, y: number, w: number, h: number, r: number) => void }).roundRect(0, 0, outW, outH, (template.cornerRadius ?? 4) * mmToPx);
-    else ctx.rect(0, 0, outW, outH);
-    ctx.clip();
-
-    if (zBgImg) {
-      await new Promise<void>((res) => {
-        const img = new Image();
-        img.onload = () => { const cs = zBgTf.scale / 100; const dw = outW * cs; const dh = (img.height / img.width) * dw; ctx.drawImage(img, (outW - dw) * (zBgTf.offsetX / 100), (outH - dh) * (zBgTf.offsetY / 100), dw, dh); res(); };
-        img.onerror = () => res(); img.src = zBgImg;
-      });
-    } else { ctx.fillStyle = zBgGrad ? applyGradientToCanvas(ctx, zBgGrad, outW, outH) : zBg; ctx.fillRect(0, 0, outW, outH); }
-
-    const sorted = [...zLayers].filter((l) => l.visible).sort((a, b) => a.z - b.z);
-    // Load image layers first
-    await Promise.all(sorted.filter((l) => l.type === "image").map((l) => new Promise<void>((res) => { const im = new window.Image(); im.onload = () => { (l as ImageLayer & { _img?: HTMLImageElement })._img = im; res(); }; im.onerror = () => res(); im.src = (l as ImageLayer).src; })));
-
-    for (const l of sorted) {
-      ctx.save(); ctx.globalAlpha = l.opacity;
-      ctx.translate((l.x + l.w / 2) * scale, (l.y + l.h / 2) * scale); ctx.rotate((l.rotation * Math.PI) / 180);
-      if (l.type === "shape") {
-        ctx.fillStyle = l.gradient ? applyGradientToCanvas(ctx, l.gradient, l.w * scale, l.h * scale, -(l.w / 2) * scale, -(l.h / 2) * scale) : l.fill;
-        const rx = (l.w / 2) * scale, ry = (l.h / 2) * scale, r = Math.min(l.borderRadius * scale, rx, ry);
-        ctx.beginPath();
-        if ((ctx as CanvasRenderingContext2D & { roundRect?: (...a: unknown[]) => void }).roundRect) (ctx as unknown as { roundRect: (x: number, y: number, w: number, h: number, r: number) => void }).roundRect(-rx, -ry, rx * 2, ry * 2, r);
-        else ctx.rect(-rx, -ry, rx * 2, ry * 2);
-        ctx.fill();
-      } else if (l.type === "text") {
-        ctx.font = `${l.fontStyle} ${l.fontWeight} ${l.fontSize * scale}px ${l.fontFamily}`; ctx.fillStyle = l.color; ctx.textAlign = l.textAlign as CanvasTextAlign; ctx.textBaseline = "middle";
-        const tx = l.textAlign === "center" ? 0 : l.textAlign === "right" ? (l.w / 2) * scale : -(l.w / 2) * scale;
-        ctx.fillText(l.text, tx, 0);
-      } else if (l.type === "image") {
-        const im = (l as ImageLayer & { _img?: HTMLImageElement })._img;
-        if (im) { ctx.scale(l.flipH ? -1 : 1, l.flipV ? -1 : 1); ctx.drawImage(im, -(l.w / 2) * scale, -(l.h / 2) * scale, l.w * scale, l.h * scale); }
-      }
-      ctx.restore();
-    }
-    ctx.restore();
-    return canvas.toDataURL("image/png");
-  };
-
-  // Capture every side, stash for the review page, and continue.
-  const goToReview = async () => {
-    try {
-      const shots: Record<string, string> = {};
-      for (const z of template.zones) shots[z.id] = await renderZoneToDataURL(z);
-      sessionStorage.setItem("inkora_design", JSON.stringify({
-        productType, label: template.label,
-        zones: template.zones.map((z) => ({ id: z.id, label: z.label, width: z.width, height: z.height })),
-        shots,
-      }));
-    } catch { /* if capture fails, review falls back to placeholder */ }
-    navigate(`/review?product=${productType}`);
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+  const isEmpty = !template.zones.some((z) => layersByZone[z.id]?.some((l) => l.visible) || bgImageByZone[z.id]);
+  const goToReview = () => {
+    if (isEmpty) return setProblem("Add some text or a picture first.");
+    void run(() => onNext(state));
   };
 
   // ── Canvas shape ──────────────────────────────────────────────────────────
@@ -594,7 +405,7 @@ export default function ProductEditor({ initialProductType = "business_card" }: 
       case "oval":
         return "50%";
       case "rounded":
-        return `${(template.cornerRadius ?? 4) * PX_PER_MM}px`;
+        return `${template.cornerRadius * template.pxPerMm}px`;
       default:
         return "0";
     }
@@ -612,13 +423,13 @@ export default function ProductEditor({ initialProductType = "business_card" }: 
         <span style={{ ...s.productSelect, display: "inline-flex", alignItems: "center", cursor: "default" }}>{template.label}</span>
 
         <div style={{ display: "flex", gap: 3 }}>
-          <button disabled style={{ ...s.iconBtn, color: "#C4C9D4" }} title="Undo — coming soon"><Undo2 size={14} /></button>
-          <button disabled style={{ ...s.iconBtn, color: "#C4C9D4" }} title="Redo — coming soon"><Redo2 size={14} /></button>
+          <button onClick={undo} disabled={!past.length} style={past.length ? s.iconBtn : { ...s.iconBtn, color: "#C4C9D4" }} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={14} /></button>
+          <button onClick={redo} disabled={!future.length} style={future.length ? s.iconBtn : { ...s.iconBtn, color: "#C4C9D4" }} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Redo2 size={14} /></button>
         </div>
 
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
           <span style={{ fontSize: 12, color: "#8C93A0" }}>{zone.width}×{zone.height} mm · {template.dpi} DPI</span>
-          <span style={{ fontSize: 12, color: "#8C93A0" }}>From AED {template.basePrice}</span>
+          {price != null && <span style={{ fontSize: 12, fontWeight: 600, color: "#374151" }}>AED {price.toFixed(2)}</span>}
         </div>
       </header>
 
@@ -1039,11 +850,13 @@ export default function ProductEditor({ initialProductType = "business_card" }: 
           <div style={s.guideLegend}>
             <span style={s.guideChip}><span style={{ display: "inline-block", width: 18, height: 0, borderTop: "1.5px dashed #e2453f" }} /> Bleed</span>
             <span style={s.guideChip}><span style={{ display: "inline-block", width: 18, height: 0, borderTop: "1.5px dashed #378ADD" }} /> Safety area</span>
-            {template.shape === "wraparound" && <span style={{ ...s.guideChip, color: "#F59E0B" }}>Unwrapped surface</span>}
+            {template.folds > 0 && <span style={s.guideChip}><span style={{ display: "inline-block", width: 18, height: 0, borderTop: "1.5px dashed #94A3B8" }} /> Fold</span>}
           </div>
 
-          <div style={s.canvasViewport} onPointerDown={() => setSelectedId(null)}>
-            <div style={{ transform: `scale(${zoom})`, transformOrigin: "center center", transition: "transform 0.12s ease" }}>
+          <div ref={viewportRef} style={s.canvasViewport} onPointerDown={() => setSelectedId(null)}>
+            {/* This box has the zoomed size, so a big design scrolls and stays centred */}
+            <div style={{ width: canvasW * zoom, height: canvasH * zoom, margin: "auto", flexShrink: 0 }}>
+            <div style={{ width: canvasW, height: canvasH, transform: `scale(${zoom})`, transformOrigin: "0 0" }}>
               <div
                 ref={canvasRef}
                 onPointerDown={(e) => {
@@ -1051,11 +864,15 @@ export default function ProductEditor({ initialProductType = "business_card" }: 
                   setSelectedId(null);
                   if (canvasBgImage && bgModeByZone[zoneKey] === "Image") onPointerDownBgImage(e);
                 }}
-                style={{ position: "relative", width: canvasW, height: canvasH, background: canvasBgGradient ? gradientToCss(canvasBgGradient) : canvasBg, backgroundImage: canvasBgImage ? `url(${canvasBgImage})` : undefined, backgroundSize: canvasBgImage ? `${canvasBgTransform.scale}%` : undefined, backgroundPosition: canvasBgImage ? `${canvasBgTransform.offsetX}% ${canvasBgTransform.offsetY}%` : undefined, cursor: canvasBgImage && bgModeByZone[zoneKey] === "Image" ? "grab" : undefined, boxShadow: "0 2px 32px rgba(0,0,0,0.13), 0 1px 4px rgba(0,0,0,0.06)", borderRadius: canvasBorderRadius, overflow: "hidden" }}
+                style={{ position: "relative", width: canvasW, height: canvasH, background: canvasBgGradient ? gradientToCss(canvasBgGradient) : canvasBg, backgroundImage: canvasBgImage ? `url(${canvasBgImage})` : undefined, backgroundSize: canvasBgImage ? `${canvasBgTransform.scale}%` : undefined, backgroundRepeat: "no-repeat", backgroundPosition: canvasBgImage ? `${canvasBgTransform.offsetX}% ${canvasBgTransform.offsetY}%` : undefined, cursor: canvasBgImage && bgModeByZone[zoneKey] === "Image" ? "grab" : undefined, boxShadow: "0 2px 32px rgba(0,0,0,0.13), 0 1px 4px rgba(0,0,0,0.06)", borderRadius: canvasBorderRadius, overflow: "hidden" }}
               >
                 {/* Guides */}
                 <div style={{ position: "absolute", inset: 0, border: "1.5px dashed #e2453f", pointerEvents: "none", zIndex: 20, borderRadius: canvasBorderRadius }} />
                 <div style={{ position: "absolute", top: safetyPx, left: safetyPx, right: safetyPx, bottom: safetyPx, border: "1.5px dashed #378ADD", pointerEvents: "none", zIndex: 20, borderRadius: canvasBorderRadius === "50%" ? "50%" : canvasBorderRadius === "0" ? "0" : `calc(${canvasBorderRadius} - ${safetyPx}px)` }} />
+
+                {Array.from({ length: template.folds }, (_, i) => (
+                  <div key={i} style={{ position: "absolute", top: 0, bottom: 0, left: `${100 * (i + 1) / (template.folds + 1)}%`, borderLeft: "1.5px dashed #94A3B8", pointerEvents: "none", zIndex: 20 }} />
+                ))}
 
                 {/* Layers */}
                 {sortedLayers.map((l) => {
@@ -1128,14 +945,16 @@ export default function ProductEditor({ initialProductType = "business_card" }: 
                 })}
               </div>
             </div>
+            </div>
           </div>
+          {problem && <div role="alert" style={{ padding: "9px 16px", background: "#FEF2F2", color: "#B91C1C", fontSize: 13, textAlign: "center" }}>{problem}</div>}
 
           {/* Zoom bar */}
           <div style={s.zoomBar}>
-            <button onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.25).toFixed(2)))} style={s.zoomBtn}><ZoomOut size={13} /></button>
+            <button onClick={() => setZoom((z) => Math.max(0.1, +(z > 0.3 ? z - 0.25 : z - 0.05).toFixed(2)))} style={s.zoomBtn}><ZoomOut size={13} /></button>
             <span style={{ fontSize: 12, color: "#374151", fontWeight: 500, minWidth: 38, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{Math.round(zoom * 100)}%</span>
             <button onClick={() => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))} style={s.zoomBtn}><ZoomIn size={13} /></button>
-            <button onClick={() => setZoom(1)} style={{ ...s.zoomBtn, marginLeft: 4 }} title="Reset zoom"><Maximize2 size={13} /></button>
+            <button onClick={() => setZoom(fitZoom())} style={{ ...s.zoomBtn, marginLeft: 4 }} title="Fit to window"><Maximize2 size={13} /></button>
           </div>
         </main>
 
@@ -1145,16 +964,14 @@ export default function ProductEditor({ initialProductType = "business_card" }: 
           {template.zones.length > 1 && (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, padding: "16px 8px", borderBottom: "1px solid #E2E5EC", flexShrink: 0 }}>
               {template.zones.map((z) => {
-                const zW = z.width * PX_PER_MM;
-                const zH = z.height * PX_PER_MM;
-                const scale = 52 / Math.max(zW, zH);
-                const thumbW = Math.round(zW * scale);
-                const thumbH = Math.round(zH * scale);
+                const scale = 52 / Math.max(z.width, z.height);
+                const thumbW = Math.round(z.width * scale);
+                const thumbH = Math.round(z.height * scale);
                 const isActive = activeZoneId === z.id;
                 return (
                   <button key={z.id} onClick={() => setActiveZoneId(z.id)}
                     style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5, padding: 6, border: "none", background: "none", cursor: "pointer", borderRadius: 6, outline: isActive ? "2px solid #2563EB" : "2px solid transparent", outlineOffset: 2 }}>
-                    <div style={{ width: thumbW, height: thumbH, background: bgByZone[`${productType}:${z.id}`] || "#fff", backgroundImage: bgImageByZone[`${productType}:${z.id}`] ? `url(${bgImageByZone[`${productType}:${z.id}`]})` : undefined, backgroundSize: "cover", backgroundPosition: "center", border: "1px solid #D1D5DB", borderRadius: 2, boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }} />
+                    <div style={{ width: thumbW, height: thumbH, background: bgByZone[z.id] || "#fff", backgroundImage: bgImageByZone[z.id] ? `url(${bgImageByZone[z.id]})` : undefined, backgroundSize: "cover", backgroundPosition: "center", border: "1px solid #D1D5DB", borderRadius: 2, boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }} />
                     <span style={{ fontSize: 10, color: isActive ? "#2563EB" : "#6B7280", fontWeight: isActive ? 600 : 400 }}>{z.label}</span>
                   </button>
                 );
@@ -1169,14 +986,16 @@ export default function ProductEditor({ initialProductType = "business_card" }: 
           <div style={{ padding: "12px 8px", display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
             <button
               onClick={goToReview}
+              disabled={busy}
               title="Review your design"
               style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, width: "100%", padding: "9px 8px", background: "#2563EB", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer" }}
             >
               <ShoppingCart size={14} />
-              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.03em" }}>Next</span>
+              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.03em" }}>{busy ? "Saving…" : "Next"}</span>
             </button>
             <button
               onClick={handleExport}
+              disabled={busy}
               title="Download print-ready PNG"
               style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, width: "100%", padding: "8px 8px", background: "#F3F4F6", color: "#374151", border: "1px solid #E5E7EB", borderRadius: 8, cursor: "pointer" }}
             >

@@ -104,7 +104,7 @@ function VatCard({ collected, paid, payable }: { collected: number; paid: number
 }
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
-interface PLData { totalRevenue: number; totalExpenses: number; netProfit: number; revenue: { code: string; net: number }[] }
+interface PLData { totalRevenue: number; totalExpenses: number; netProfit: number; revenue: { code: string; net: number }[]; expenses: { code: string; name: string; net: number }[] }
 interface VatData { vatCollected: number; vatPaid: number; vatPayable: number }
 
 export function KpiScorecardsPage() {
@@ -194,7 +194,7 @@ export function KpiScorecardsPage() {
         <div style={{ fontFamily: FONT, fontWeight: 700, fontSize: 14, color: DARK, marginBottom: 16 }}>Expense Summary — {cur.label}</div>
         {(pl?.expenses ?? []).filter(e => e.net > 0).length === 0
           ? <div style={{ fontSize: 13, color: '#94A3B8', fontFamily: FONT }}>No expenses recorded this month yet.</div>
-          : (pl?.expenses ?? []).filter(e => e.net > 0).map((e: { code: string; name: string; net: number }) => (
+          : (pl?.expenses ?? []).filter(e => e.net > 0).map(e => (
             <div key={e.code} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #F1F5F9' }}>
               <span style={{ fontFamily: FONT, fontSize: 13, color: '#475569' }}>{e.name}</span>
               <span style={{ fontFamily: FONT, fontSize: 13, fontWeight: 600, color: '#EF4444' }}>AED {e.net.toLocaleString()}</span>

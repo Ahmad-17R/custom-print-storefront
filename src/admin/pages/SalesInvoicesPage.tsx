@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid } from '../components/AdminLayout'
+import { DocButtons } from '../components/DocButtons'
 import { api, fetchOrderInvoices, type OrderInvoice } from '../../lib/api'
 import { printInvoice, sourceRef, SOURCE_LABEL, DEFAULT_ISSUER, type SalesInvoice } from '../lib/invoicePrint'
 
@@ -38,7 +39,7 @@ const COLS = [
   { key: 'paid',          label: 'Paid',       width: 110 },
   { key: 'status',        label: 'Status',     width: 120 },
   { key: 'issued',        label: 'Issued',     width: 100 },
-  { key: 'actions',       label: '',           width: 80  },
+  { key: 'actions',       label: '',           width: 270 },
 ]
 
 const money = (n: string | number) => Number(n).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -110,7 +111,7 @@ export function SalesInvoicesPage() {
     paid:     <span style={{ color: Number(r.paidAmount) >= Number(r.total) ? '#10B981' : '#F59E0B' }}>AED {money(r.paidAmount)}</span>,
     status:   <Badge label={STATUS_LABEL[r.status] ?? r.status} color={STATUS_COLOR[r.status] ?? '#64748B'} />,
     issued:   r.issueDate.slice(0, 10),
-    actions:  <button onClick={() => open(r)} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 5, cursor: 'pointer', fontFamily: FONT, border: '1px solid #E2E8F0', background: '#fff' }}>{r.onlineOrderId ? 'View / Print' : 'Print'}</button>,
+    actions:  <div style={{ display: 'flex', gap: 6 }}><button onClick={() => open(r)} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 5, cursor: 'pointer', fontFamily: FONT, border: '1px solid #E2E8F0', background: '#fff' }}>{r.onlineOrderId ? 'View / Print' : 'Print'}</button><DocButtons path={`/${r.onlineOrderId ? 'order' : 'sales'}-invoices/${r.id}`} filename={r.invoiceNumber} email={r.customerEmail} einvoice /></div>,
   }))
 
   const statuses: InvoiceStatus[] = ['sent', 'partially_paid', 'paid', 'overdue', 'cancelled']

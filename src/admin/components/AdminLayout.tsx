@@ -67,6 +67,7 @@ const NAV_GROUPS = [
       { label: 'Categories',  href: '/admin/categories' },
       { label: 'Brands',      href: '/admin/brands' },
       { label: 'Storefront',  href: '/admin/storefront' },
+      { label: 'Reviews & Questions', href: '/admin/reviews' },
     ],
   },
   {
@@ -110,6 +111,7 @@ const NAV_GROUPS = [
       { label: 'Directory',     href: '/admin/customers' },
       { label: 'Price Groups',  href: '/admin/customer-groups' },
       { label: 'Quotations',    href: '/admin/quotations' },
+      { label: 'Enquiries',     href: '/admin/enquiries' },
     ],
   },
   {
@@ -158,6 +160,7 @@ const NAV_GROUPS = [
       { label: 'Chart of Accounts',   href: '/admin/accounts' },
       { label: 'Journal Entries',     href: '/admin/journals' },
       { label: 'Bank Accounts',       href: '/admin/bank-accounts' },
+      { label: 'Cheques',             href: '/admin/cheques' },
       { label: 'Tax Rates',           href: '/admin/tax-rates' },
       { label: 'Fiscal Periods',      href: '/admin/fiscal-periods' },
       { label: 'Budgets',             href: '/admin/budgets' },
@@ -180,7 +183,7 @@ const NAV_GROUPS = [
       { label: 'Countries',         href: '/admin/countries' },
       { label: 'Audit Trail',       href: '/admin/audit' },
       { label: 'Webhooks',          href: '/admin/webhooks' },
-      { label: 'Email Templates',   href: '/admin/email-templates' },
+      { label: 'Messages & Emails', href: '/admin/email-templates' },
       { label: 'Notifications',     href: '/admin/notifications' },
       { label: 'Company Settings',  href: '/admin/settings' },
     ],

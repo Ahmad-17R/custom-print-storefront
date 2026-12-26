@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react'
-import { api, posVerify } from '../../lib/api'
+import { api, posVerify, errorText } from '../../lib/api'
 import { useAuth } from '../lib/AuthContext'
 import { applyVat, priceFor, useCustomerPricing, useVatConfig, vatLabel } from '../lib/tax'
 
@@ -35,7 +35,7 @@ function PosUnlock({ onOpened }: { onOpened: (s: Session) => void }) {
     try {
       const r = await posVerify(posPass)
       setOp(r.operator); setReg(r.register); setStep('cash')
-    } catch (e: any) { setErr(e.message ?? 'Unlock failed') }
+    } catch (e) { setErr(errorText(e, 'Unlock failed')) }
     finally { setBusy(false) }
   }
 
@@ -58,7 +58,7 @@ function PosUnlock({ onOpened }: { onOpened: (s: Session) => void }) {
     try {
       const s = await api.post<Session>('/pos/sessions', { registerId: register.id, openedBy: op.name, openingCash: parseFloat(cashStr) || 0 })
       onOpened(s)
-    } catch (e: any) { setErr(e.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setBusy(false) }
   }
 
@@ -154,7 +154,8 @@ function CloseSessionModal({ session, salesTotal, onClosed, onCancel }: { sessio
 }
 
 // ── Receipt Modal ─────────────────────────────────────────────────────────────
-function ReceiptModal({ order, onClose }: { order: any; onClose: () => void }) {
+interface PosOrder { id: string; orderNumber: string; status: string; paymentMethod: string; customerName?: string | null; total: string; paidAmount: string; discount: string; change: string; createdAt: string; items: { id: string; productName: string; quantity: number; unitPrice: string; total: string }[]; _count: { items: number } }
+function ReceiptModal({ order, onClose }: { order: PosOrder; onClose: () => void }) {
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: FONT }}>
       <div style={{ background: '#fff', borderRadius: 14, padding: 32, width: 340, textAlign: 'center' }}>
@@ -163,7 +164,7 @@ function ReceiptModal({ order, onClose }: { order: any; onClose: () => void }) {
         <div style={{ fontSize: 12, color: '#94A3B8', marginBottom: 20 }}>{order.orderNumber}</div>
 
         <div style={{ background: '#F8FAFC', borderRadius: 10, padding: '14px 16px', marginBottom: 16, textAlign: 'left' }}>
-          {order.items.map((i: any) => (
+          {order.items.map(i => (
             <div key={i.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}>
               <span>{i.productName} × {i.quantity}</span>
               <span>AED {fmt(Number(i.total))}</span>
@@ -213,9 +214,9 @@ export function PosTerminalPage() {
   const [paidAmount,  setPaid]      = useState('')
   const [discountStr, setDiscountStr] = useState('')
   const [closing,     setClosing]   = useState(false)
-  const [receipt,     setReceipt]   = useState<any>(null)
+  const [receipt,     setReceipt]   = useState<PosOrder | null>(null)
   const [processing,  setProc]      = useState(false)
-  const [sessionOrders, setSOrd]    = useState<any[]>([])
+  const [sessionOrders, setSOrd]    = useState<PosOrder[]>([])
   const [tab,         setTab]       = useState<'sell' | 'orders'>('sell')
 
   useEffect(() => {
@@ -230,7 +231,7 @@ export function PosTerminalPage() {
   }, [pricing])
 
   const loadSessionOrders = useCallback(async (sid: string) => {
-    const r = await api.get<{ data: any[] }>(`/pos/orders?sessionId=${sid}&pageSize=200`)
+    const r = await api.get<{ data: PosOrder[] }>(`/pos/orders?sessionId=${sid}&pageSize=200`)
     setSOrd(r.data)
   }, [])
 
@@ -261,7 +262,7 @@ export function PosTerminalPage() {
     if (cart.some(i => i.unitPrice <= 0)) return alert('Set a price for all items')
     setProc(true)
     try {
-      const order = await api.post<any>('/pos/orders', {
+      const order = await api.post<PosOrder>('/pos/orders', {
         sessionId: session.id, customerName: customerName || undefined, customerId: customerId || undefined,
         paymentMethod: payMethod, paidAmount: paid, discount,
         items: cart.map(i => ({ productId: i.productId, quantity: i.quantity, unitPrice: i.unitPrice })),
@@ -282,7 +283,7 @@ export function PosTerminalPage() {
     <PosUnlock onOpened={s => { setSession(s); loadSessionOrders(s.id) }} />
   )
 
-  const cashSales = sessionOrders.filter(o => o.status === 'completed' && o.paymentMethod === 'cash').reduce((s: number, o: any) => s + Number(o.total), 0)
+  const cashSales = sessionOrders.filter(o => o.status === 'completed' && o.paymentMethod === 'cash').reduce((s, o) => s + Number(o.total), 0)
 
   return (
     <div style={{ display: 'flex', height: '100vh', background: '#F1F5F9', fontFamily: FONT, overflow: 'hidden' }}>
@@ -295,8 +296,8 @@ export function PosTerminalPage() {
           <div style={{ fontWeight: 700, fontSize: 15 }}>🖥️ {session.register.name}</div>
           <div style={{ fontSize: 12, color: '#94A3B8' }}>Opened by {session.openedBy}</div>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-            {['sell', 'orders'].map(t => (
-              <button key={t} onClick={() => { setTab(t as any); if (t === 'orders') loadSessionOrders(session.id) }}
+            {(['sell', 'orders'] as const).map(t => (
+              <button key={t} onClick={() => { setTab(t); if (t === 'orders') loadSessionOrders(session.id) }}
                 style={{ padding: '5px 14px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: FONT, background: tab === t ? BLUE : 'rgba(255,255,255,0.1)', color: '#fff' }}>
                 {t === 'sell' ? 'Sell' : `Orders (${sessionOrders.length})`}
               </button>

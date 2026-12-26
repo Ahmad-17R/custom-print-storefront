@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
+import { LOCAL_AUTH } from '../../lib/supabase'
 
 // ── Google logo SVG (official brand colours) ──────────────────────────────────
 function GoogleLogo() {
@@ -228,6 +229,8 @@ export function LoginPage() {
             </div>
           )}
 
+          {/* Google and Apple sign-in come from Supabase */}
+          {!LOCAL_AUTH && <>
           {/* Social buttons */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 20 }}>
             <button
@@ -273,6 +276,7 @@ export function LoginPage() {
             <span style={{ fontSize: 13, color: '#A8A29E', fontFamily: 'system-ui, sans-serif' }}>or sign in with email</span>
             <div style={{ flex: 1, height: 1, backgroundColor: '#E2E8F0' }} />
           </div>
+          </>}
 
           {/* Email/password form */}
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -295,12 +299,9 @@ export function LoginPage() {
                 <label style={{ fontSize: 13, fontWeight: 600, color: '#1E293B', fontFamily: 'system-ui, sans-serif' }}>
                   Password
                 </label>
-                <a href="#" style={{ fontSize: 13, color: '#1D4ED8', textDecoration: 'none', fontFamily: 'system-ui, sans-serif' }}
-                  onMouseEnter={e => (e.currentTarget as HTMLElement).style.textDecoration = 'underline'}
-                  onMouseLeave={e => (e.currentTarget as HTMLElement).style.textDecoration = 'none'}
-                >
+                <Link to="/forgot-password" style={{ fontSize: 13, color: '#1D4ED8', textDecoration: 'none', fontFamily: 'system-ui, sans-serif' }}>
                   Forgot password?
-                </a>
+                </Link>
               </div>
               <div style={{ position: 'relative' }}>
                 <input

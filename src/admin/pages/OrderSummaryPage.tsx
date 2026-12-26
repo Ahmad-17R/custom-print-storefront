@@ -4,6 +4,7 @@ import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid } from '../c
 import { api } from '../../lib/api'
 import { useAuth } from '../lib/AuthContext'
 import { printInvoiceById } from '../lib/invoicePrint'
+import { DocButtons } from '../components/DocButtons'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -23,7 +24,7 @@ interface Payment { id: string; amount: number; type: string; method: string; pa
 interface OrderRow {
   id: string; saleNumber: string; status: string; totalAmount: number; advancePaid: number; createdAt: string
   handlingWarehouseId?: string | null
-  customer: { name: string; phone?: string; company?: string }
+  customer: { name: string; phone?: string; email?: string | null; company?: string }
 }
 interface OrderFull extends OrderRow {
   items: { id: string; productName: string; quantity: number; total: number }[]
@@ -57,6 +58,7 @@ function MoneyBar({ order }: { order: OrderFull }) {
       {invoice && <>
         <span>Tax invoice <b>{invoice.invoiceNumber}</b>{invoice.status === 'cancelled' ? ' (cancelled)' : ''}</span>
         <button onClick={() => printInvoiceById(invoice.id)} style={{ ...btn, border: '1px solid #E2E8F0', background: '#fff' }}>Print</button>
+        <DocButtons path={`/sales-invoices/${invoice.id}`} filename={invoice.invoiceNumber} email={order.customer?.email} />
       </>}
       {movable > 0 && can('feature.refunds') && <>
         <span style={{ color: '#92400E', marginLeft: invoice ? 'auto' : 0 }}>AED {fmt(movable)} was collected on this cancelled order</span>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -55,11 +55,12 @@ export function SettingsPage() {
       await api.patch('/settings', form)
       setSaved(true)
       setTimeout(() => setSaved(false), 2500)
-    } catch { setError('Failed to save settings') }
+    } catch (e) { setError(errorText(e, 'Failed to save settings')) }
     finally { setSaving(false) }
   }
 
   const s = form.settings
+  const consultDays = (s.consultationDays || '1,2,3,4,5').split(',').filter(d => /^[0-6]$/.test(d))
 
   if (loading) return (
     <AdminLayout title="Settings" actions={<></>}>
@@ -89,16 +90,12 @@ export function SettingsPage() {
             </label>
             <label style={{ display: 'block', marginBottom: 14 }}>
               <span style={labelStyle}>TRN — Tax Registration Number</span>
-              <input style={inputStyle} maxLength={15} value={s.trn ?? s.vatNumber ?? ''} onChange={e => setSetting('trn', e.target.value)} placeholder="15 characters, e.g. 100284765300003" />
+              <input style={inputStyle} maxLength={15} value={s.trn ?? s.vatNumber ?? ''} onChange={e => setForm(f => ({ ...f, settings: { ...f.settings, trn: e.target.value, vatNumber: e.target.value } }))} placeholder="15 characters, e.g. 100284765300003" />
               <span style={{ fontSize: 11, color: '#94A3B8', display: 'block', marginTop: 4 }}>Our VAT registration number (15 characters). Printed on invoices &amp; account statements.</span>
             </label>
             <label style={{ display: 'block', marginBottom: 14 }}>
               <span style={labelStyle}>Corporate Tax Number</span>
               <input style={inputStyle} value={s.corporateTaxNumber ?? ''} onChange={e => setSetting('corporateTaxNumber', e.target.value)} placeholder="e.g. CT1234567890" />
-            </label>
-            <label style={{ display: 'block', marginBottom: 14 }}>
-              <span style={labelStyle}>Corporate Tax Number</span>
-              <input style={inputStyle} value={s.corporateTaxNumber ?? ''} onChange={e => setSetting('corporateTaxNumber', e.target.value)} placeholder="UAE Corporate Tax registration no." />
             </label>
             <label style={{ display: 'block', marginBottom: 14 }}>
               <span style={labelStyle}>Address</span>
@@ -193,8 +190,48 @@ export function SettingsPage() {
             <label style={{ display: 'block', marginBottom: 0 }}>
               <span style={labelStyle}>Online Deposit for Non-Designable Orders (%)</span>
               <input type="number" min={1} max={100} style={inputStyle} value={s.onlineDepositPct ?? '50'} onChange={e => setSetting('onlineDepositPct', e.target.value)} />
-              <span style={{ fontSize: 11, color: '#94A3B8', display: 'block', marginTop: 4 }}>Deposit collected online for products that can't be designed in the studio. The balance is recorded later as installments.</span>
+              <span style={{ fontSize: 11, color: '#94A3B8', display: 'block', marginTop: 4 }}>Deposit needed before production starts, for products that can't be designed in the studio. The balance is recorded later as installments.</span>
             </label>
+          </Section>
+
+          <Section title="Bank Transfers">
+            <label style={{ display: 'block' }}>
+              <span style={labelStyle}>Bank details for customers</span>
+              <textarea style={{ ...inputStyle, minHeight: 96, resize: 'vertical' }} value={s.bankTransferDetails ?? ''} onChange={e => setSetting('bankTransferDetails', e.target.value)} placeholder={'Account name\nBank\nIBAN'} />
+              <span style={{ fontSize: 11.5, color: '#64748B', display: 'block', marginTop: 4, lineHeight: 1.5 }}>Shown to a customer who has something to pay by bank transfer, on the order page and in the email.</span>
+            </label>
+          </Section>
+
+          <Section title="Messages to Customers">
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, fontSize: 13, fontFamily: FONT }}>
+              <input type="checkbox" checked={s.orderWhatsApp === 'true'} onChange={e => setSetting('orderWhatsApp', String(e.target.checked))} /> Send order updates by WhatsApp
+            </label>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14, fontSize: 13, fontFamily: FONT }}>
+              <input type="checkbox" checked={s.orderSms === 'true'} onChange={e => setSetting('orderSms', String(e.target.checked))} /> Send order updates by SMS
+            </label>
+            <a href="/admin/email-templates?tab=connections" style={{ fontSize: 12.5, color: '#1D4ED8', fontFamily: FONT }}>See which services are connected</a>
+          </Section>
+
+          <Section title="Contact Form & Consultations">
+            <label style={{ display: 'block', marginBottom: 14 }}>
+              <span style={labelStyle}>Send new enquiries to</span>
+              <input type="email" style={inputStyle} value={s.enquiryEmail ?? ''} onChange={e => setSetting('enquiryEmail', e.target.value)} placeholder={s.supportEmail || 'Support email above'} />
+            </label>
+            <span style={labelStyle}>Consultation days</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => {
+                const on = consultDays.includes(String(i))
+                return <button key={d} type="button" aria-pressed={on} onClick={() => setSetting('consultationDays', (on ? consultDays.filter(x => x !== String(i)) : [...consultDays, String(i)].sort()).join(',') || 'none')} style={{ padding: '6px 11px', borderRadius: 8, border: `1px solid ${on ? '#1D4ED8' : '#CBD5E1'}`, background: on ? '#EFF6FF' : '#fff', color: on ? '#1D4ED8' : '#475569', fontSize: 12.5, fontWeight: 600, fontFamily: FONT, cursor: 'pointer' }}>{d}</button>
+              })}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, maxWidth: 440 }}>
+              {([['consultationStart', 'First consultation', '10'], ['consultationEnd', 'Last one ends', '17']] as const).map(([key, text, usual]) => (
+                <label key={key}><span style={labelStyle}>{text}</span>
+                  <select style={inputStyle} value={s[key] || usual} onChange={e => setSetting(key, e.target.value)}>{Array.from({ length: 25 }, (_, h) => <option key={h} value={String(h)}>{String(h).padStart(2, '0')}:00</option>)}</select>
+                </label>
+              ))}
+            </div>
+            <span style={{ fontSize: 11.5, color: '#64748B', display: 'block', marginTop: 6 }}>One hour each, UAE time.</span>
           </Section>
 
           <Section title="Social & Online">

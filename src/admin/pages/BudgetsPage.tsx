@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid, Btn } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { AdminLayout, Table, SearchInput, StatCard, StatGrid, Btn } from '../components/AdminLayout'
+import { api, errorText } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -31,7 +31,7 @@ function Modal({ item, accounts, periods, onClose, onSaved }: {
       if (item?.id) await api.patch(`/budgets/${item.id}`, { amount: Number(amount), notes: notes || null })
       else          await api.post('/budgets', { accountId, fiscalPeriodId, amount: Number(amount), notes: notes || null })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e?.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -109,7 +109,7 @@ export function BudgetsPage() {
   const del = async (id: string) => {
     if (!confirm('Delete this budget?')) return
     try { await api.delete(`/budgets/${id}`); load() }
-    catch (e: any) { alert(e?.message ?? 'Delete failed') }
+    catch (e) { alert(errorText(e, 'Delete failed')) }
   }
 
   const btnS: React.CSSProperties = { fontSize: 12, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontFamily: FONT }

@@ -1,4 +1,5 @@
 import { createContext, useContext, useReducer, useEffect, type ReactNode } from 'react'
+import { removeDesign } from '../customer/lib/designs'
 
 export interface CartItem {
   id: string        // unique per line (slug + selected options hash)
@@ -11,6 +12,8 @@ export interface CartItem {
   unitPrice: number
   selections?: Array<{ fieldId: string; value: string | string[] }>
   note?: string
+  designId?: string // design or file kept in this browser (lib/designs); sent at checkout
+  artworkName?: string // set when it is the customer's own file, not made in the design tool
 }
 
 interface CartState { items: CartItem[] }
@@ -29,6 +32,7 @@ function lineSignature(item: CartItem): string {
     note: item.note ?? '',
     options: item.options,
     unitPrice: item.unitPrice,
+    designId: item.designId,
   })
 }
 
@@ -46,6 +50,10 @@ function normalizeItems(items: CartItem[]): CartItem[] {
 function reducer(state: CartState, action: Action): CartState {
   switch (action.type) {
     case 'ADD': {
+      // The same design saved again replaces its line
+      if (action.item.designId && state.items.some(i => i.designId === action.item.designId)) {
+        return { items: state.items.map(i => i.designId === action.item.designId ? { ...action.item, qty: i.qty } : i) }
+      }
       const signature = lineSignature(action.item)
       const existing = state.items.find(i => lineSignature(i) === signature)
       if (existing) {
@@ -91,7 +99,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   })
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)) } catch { /* storage full: the cart lasts until the page is closed */ }
   }, [state])
 
   useEffect(() => { dispatch({ type: 'NORMALIZE' }) }, [])
@@ -103,9 +111,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     <CartContext.Provider value={{
       items: state.items,
       addItem: item => dispatch({ type: 'ADD', item }),
-      removeItem: id => dispatch({ type: 'REMOVE', id }),
+      removeItem: id => { const d = state.items.find(i => i.id === id)?.designId; if (d) removeDesign(d); dispatch({ type: 'REMOVE', id }) },
       updateQty: (id, qty) => dispatch({ type: 'UPDATE_QTY', id, qty }),
-      clearCart: () => dispatch({ type: 'CLEAR' }),
+      clearCart: () => { state.items.forEach(i => i.designId && removeDesign(i.designId)); dispatch({ type: 'CLEAR' }) },
       total,
       count,
     }}>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid, Btn } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { today, monthStart } from '../lib/date'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -32,7 +32,7 @@ function Modal({ item, countries, onClose, onSaved }: { item: Partial<TaxFiling>
       if (item?.id) await api.patch(`/tax-filings/${item.id}`, { notes: notes || null })
       else          await api.post('/tax-filings', { countryId, period, periodEnd, notes: notes || null })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e?.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -84,7 +84,7 @@ export function TaxFilingsPage() {
     try {
       const r = await api.get<VatCalc>(`/tax-filings/calculate?from=${vatFrom}&to=${vatTo}`)
       setVatCalc(r)
-    } catch (e: any) { alert(e?.response?.data?.error || e?.message || 'Error') }
+    } catch (e) { alert(errorText(e)) }
     finally { setVatLoad(false) }
   }
 
@@ -103,7 +103,7 @@ export function TaxFilingsPage() {
   const submit = async (id: string) => {
     setActing(id)
     try { await api.post(`/tax-filings/${id}/submit`, {}); load() }
-    catch (e: any) { alert(e?.message ?? 'Error') }
+    catch (e) { alert(errorText(e)) }
     finally { setActing(null) }
   }
 

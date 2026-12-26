@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid, Btn } from '../components/AdminLayout'
 import { api } from '../../lib/api'
+import { OnlineStatementModal } from '../components/OnlineStatementModal'
 import { CustomerHistoryDrawer } from '../components/CustomerHistory'
 import { allPhones } from '../components/PhoneList'
 import { CustomerModal, DetailDrawer, type WalkInCustomerFull } from './WalkInCustomersPage'
@@ -37,7 +38,7 @@ const COLS = [
   { key: 'ctype',   label: 'Price group', width: 150 },
   { key: 'orders',  label: 'Orders',  width: 80  },
   { key: 'joined',  label: 'Joined',  width: 110 },
-  { key: 'edit',    label: '',        width: 70  },
+  { key: 'edit',    label: '',        width: 100 },
 ]
 
 export function CustomersPage() {
@@ -46,6 +47,7 @@ export function CustomersPage() {
   const [q, setQ]             = useState('')
   const [typeFilter, setType] = useState<'all' | 'Online' | 'Walk-in'>('all')
   const [viewing, setViewing] = useState<UnifiedCustomer | null>(null)
+  const [statement, setStatement] = useState<UnifiedCustomer | null>(null)
   const [groups, setGroups]   = useState<{ id: string; name: string; isActive?: boolean }[]>([])
   const [showNew, setShowNew] = useState(false)
   const [editing, setEditing] = useState<WalkInCustomerFull | null>(null)
@@ -128,7 +130,7 @@ export function CustomersPage() {
     joined:  c.joined,
     edit:    c.type === 'Walk-in'
       ? <div onClick={e => e.stopPropagation()}><button onClick={() => openManage(c.id)} style={{ fontSize: 12, padding: '4px 10px', border: '1px solid #CBD5E1', borderRadius: 6, background: '#fff', cursor: 'pointer', fontFamily: FONT }}>Manage</button></div>
-      : <span style={{ color: '#CBD5E1', fontSize: 11 }}>portal</span>,
+      : <div onClick={e => e.stopPropagation()}><button onClick={() => setStatement(c)} style={{ fontSize: 12, padding: '4px 10px', border: '1px solid #CBD5E1', borderRadius: 6, background: '#fff', cursor: 'pointer', fontFamily: FONT }}>Statement</button></div>,
   }))
 
   const online  = data.filter(c => c.type === 'Online').length
@@ -137,6 +139,7 @@ export function CustomersPage() {
 
   return (
     <AdminLayout title="Customers" tabs={CUSTOMER_TABS} actions={<div style={{ display: 'flex', gap: 8 }}><SearchInput value={q} onChange={setQ} placeholder="Search name, email, company…" /><Btn label="+ New Customer" onClick={() => setShowNew(true)} /></div>}>
+      {statement && <OnlineStatementModal id={statement.id} name={statement.name === '—' ? statement.email : statement.name} email={statement.email} onClose={() => setStatement(null)} />}
       <StatGrid>
         <StatCard label="Total"     value={String(data.length)} sub="All customers" />
         <StatCard label="Online"    value={String(online)}      sub="Storefront accounts" color="#8B5CF6" />

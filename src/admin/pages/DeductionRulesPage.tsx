@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, Btn, SearchInput, Badge } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -33,8 +33,8 @@ function Modal({ rule, onClose, onSaved }: { rule: DeductionRule | null; onClose
       if (rule) await api.patch(`/deduction-rules/${rule.id}`, body)
       else      await api.post('/deduction-rules', body)
       onSaved(); onClose()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed')
+    } catch (e) {
+      setErr(errorText(e, 'Failed'))
     } finally { setSaving(false) }
   }
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, Badge, StatCard, StatGrid } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -117,8 +117,8 @@ export function CarriersPage() {
   }
   useEffect(() => { load() }, [])
 
-  const delCarrier = async (id: string) => { if (!confirm('Delete this carrier?')) return; try { await api.delete(`/carriers/${id}`); load() } catch (e: any) { alert(e.message ?? 'Cannot delete') } }
-  const delRoute   = async (id: string) => { if (!confirm('Delete this route?')) return; try { await api.delete(`/carriers/routes/${id}`); load() } catch (e: any) { alert(e.message ?? 'Cannot delete') } }
+  const delCarrier = async (id: string) => { if (!confirm('Delete this carrier?')) return; try { await api.delete(`/carriers/${id}`); load() } catch (e) { alert(errorText(e, 'Cannot delete')) } }
+  const delRoute   = async (id: string) => { if (!confirm('Delete this route?')) return; try { await api.delete(`/carriers/routes/${id}`); load() } catch (e) { alert(errorText(e, 'Cannot delete')) } }
 
   const carrierRows = carriers.map(r => ({
     name: <span style={{ fontFamily: FONT, fontWeight: 600, fontSize: 13 }}>{r.name}</span>,

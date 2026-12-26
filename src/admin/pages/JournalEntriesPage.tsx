@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid, Btn } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { today } from '../lib/date'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -37,7 +37,7 @@ function Modal({ accounts, onClose, onSaved }: { accounts: Account[]; onClose: (
         entryDate, createdBy: 'admin',
       })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e?.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 

@@ -166,15 +166,12 @@ export default function Navbar() {
 
         {/* Desktop nav links */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 28 }} className="stor-desktop-nav">
-          <Link to="/products" className="stor-nav-link" style={{ textDecoration: 'none', color: linkColor, fontSize: 15, fontWeight: 500, fontFamily: 'system-ui, sans-serif' }}>
+          <Link to="/catalog" className="stor-nav-link" style={{ textDecoration: 'none', color: linkColor, fontSize: 15, fontWeight: 500, fontFamily: 'system-ui, sans-serif' }}>
             Products
           </Link>
-          <a href="#how-it-works" className="stor-nav-link" style={{ textDecoration: 'none', color: linkColor, fontSize: 15, fontWeight: 500, fontFamily: 'system-ui, sans-serif' }}>
-            How it works
-          </a>
-          <a href="#trust" className="stor-nav-link" style={{ textDecoration: 'none', color: linkColor, fontSize: 15, fontWeight: 500, fontFamily: 'system-ui, sans-serif' }}>
-            Why MyPrintingWorld
-          </a>
+          <Link to="/contact" className="stor-nav-link" style={{ textDecoration: 'none', color: linkColor, fontSize: 15, fontWeight: 500, fontFamily: 'system-ui, sans-serif' }}>
+            Contact us
+          </Link>
         </div>
 
         <div style={{ flex: 1 }} className="stor-desktop-nav" />
@@ -246,9 +243,8 @@ export default function Navbar() {
       {menuOpen && (
         <div style={{ backgroundColor: '#F8FAFC', borderTop: '1px solid #E2E8F0', padding: '16px 24px', display: 'flex', flexDirection: 'column' }}>
           {[
-            { label: 'Products', action: () => { setMenuOpen(false); navigate('/products') } },
-            { label: 'How it works', action: () => { setMenuOpen(false); document.querySelector('#how-it-works')?.scrollIntoView({ behavior: 'smooth' }) } },
-            { label: 'Why MyPrintingWorld', action: () => { setMenuOpen(false); document.querySelector('#trust')?.scrollIntoView({ behavior: 'smooth' }) } },
+            { label: 'Products', action: () => { setMenuOpen(false); navigate('/catalog') } },
+            { label: 'Contact us', action: () => { setMenuOpen(false); navigate('/contact') } },
           ].map(item => (
             <button
               key={item.label}

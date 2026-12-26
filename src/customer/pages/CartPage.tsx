@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useCart } from '../../context/CartContext'
-import { CATALOG_PRODUCTS } from './CatalogPage'
+import { fetchDepositPolicy } from '../../lib/api'
+import { money, useSimilarProducts } from '../lib/shopProducts'
 import { CheckoutDialog } from './CheckoutPage'
 import { useShopVat, vatInside } from '../../lib/shopVat'
 
 export function CartPage() {
-  const { items, removeItem, updateQty, total, addItem } = useCart()
+  const { items, removeItem, updateQty, total } = useCart()
   const navigate = useNavigate()
   const location = useLocation()
   const [checkoutOpen, setCheckoutOpen] = useState(new URLSearchParams(location.search).get('checkout') === '1')
@@ -17,17 +18,9 @@ export function CartPage() {
   const net = Math.round((total - vat) * 100) / 100
   const grandTotal = total
 
-  // "More things you may like" — products from the same categories as what's in the cart
-  const cartSlugs = new Set(items.map(i => i.slug))
-  const cartCategories = new Set(
-    items.map(i => CATALOG_PRODUCTS.find(p => p.slug === i.slug)?.category).filter(Boolean)
-  )
-  let suggestions = CATALOG_PRODUCTS.filter(p => cartCategories.has(p.category) && !cartSlugs.has(p.slug))
-  if (suggestions.length < 4) {
-    // top up with other popular products if the category is thin
-    suggestions = [...suggestions, ...CATALOG_PRODUCTS.filter(p => !cartSlugs.has(p.slug) && !suggestions.includes(p))]
-  }
-  suggestions = suggestions.slice(0, 4)
+  const suggestions = useSimilarProducts(items.map(i => i.slug), 4)
+  const [cards, setCards] = useState(false)
+  useEffect(() => { fetchDepositPolicy().then(p => setCards(p.onlinePayments)).catch(() => {}) }, [])
 
   if (items.length === 0) {
     return (
@@ -70,7 +63,7 @@ export function CartPage() {
                     <div style={{ flex: 1 }}>
                       <h3 style={{ fontSize: 15, fontWeight: 700, color: '#0F172A', fontFamily: 'system-ui', margin: '0 0 5px' }}>{item.name}</h3>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 10 }}>
-                        {item.options.slice(0, 4).map(o => (
+                        {item.options.map(o => (
                           <span key={o} style={{ fontSize: 11, backgroundColor: '#EFF6FF', color: '#1D4ED8', borderRadius: 4, padding: '2px 7px', fontFamily: 'system-ui', fontWeight: 600 }}>{o}</span>
                         ))}
                       </div>
@@ -93,12 +86,12 @@ export function CartPage() {
                         style={{ width: 32, height: 32, backgroundColor: '#F8FAFC', border: 'none', cursor: 'pointer', fontSize: 16, color: '#0F172A', fontWeight: 700 }}>+</button>
                     </div>
                     <span style={{ fontSize: 16, fontWeight: 800, color: '#0F172A', fontFamily: "'Poppins', system-ui" }}>
-                      AED {item.unitPrice * item.qty}
+                      AED {money(item.unitPrice * item.qty)}
                     </span>
                   </div>
                   {/* Edit links */}
                   <div style={{ display: 'flex', gap: 16, marginTop: 10 }}>
-                    <button onClick={() => navigate(`/products/${item.slug}`)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#1D4ED8', fontFamily: 'system-ui', textDecoration: 'underline' }}>Edit design</button>
+                    {item.designId && !item.artworkName && <button onClick={() => navigate(`/editor?design=${item.designId}`)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#1D4ED8' }}>Edit design</button>}
                     <button onClick={() => navigate(`/products/${item.slug}`)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#64748B', fontFamily: 'system-ui', textDecoration: 'underline' }}>Edit options</button>
                   </div>
                 </div>
@@ -118,7 +111,7 @@ export function CartPage() {
               {items.map(item => (
                 <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontFamily: 'system-ui' }}>
                   <span style={{ color: '#334155' }}>{item.name} × {item.qty}</span>
-                  <span style={{ fontWeight: 600, color: '#0F172A' }}>AED {item.unitPrice * item.qty}</span>
+                  <span style={{ fontWeight: 600, color: '#0F172A' }}>AED {money(item.unitPrice * item.qty)}</span>
                 </div>
               ))}
             </div>
@@ -154,7 +147,7 @@ export function CartPage() {
             </button>
 
             <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
-              {['Bank transfer', 'Cash on delivery'].map(m => (
+              {[...(cards ? ['Card'] : []), 'Bank transfer', 'Cash on delivery'].map(m => (
                 <span key={m} style={{ fontSize: 10, fontWeight: 700, color: '#94A3B8', fontFamily: 'system-ui', border: '1px solid #E2E8F0', borderRadius: 4, padding: '2px 6px' }}>{m}</span>
               ))}
             </div>
@@ -173,12 +166,12 @@ export function CartPage() {
                   </div>
                   <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', flex: 1 }}>
                     <div onClick={() => navigate(`/products/${p.slug}`)} style={{ cursor: 'pointer', fontSize: 14, fontWeight: 700, color: '#0F172A', fontFamily: 'system-ui', marginBottom: 4 }}>{p.name}</div>
-                    <div style={{ fontSize: 13, color: '#64748B', fontFamily: 'system-ui', marginBottom: 12 }}>From AED {p.basePrice}</div>
+                    <div style={{ fontSize: 13, color: '#64748B', fontFamily: 'system-ui', marginBottom: 12 }}>From AED {money(p.basePrice)}</div>
                     <div style={{ flex: 1 }} />
                     <button
-                      onClick={() => addItem({ id: `${p.slug}::${Date.now()}`, slug: p.slug, name: p.name, image: p.image, options: [], qty: 1, unitPrice: p.basePrice })}
+                      onClick={() => navigate(`/products/${p.slug}`)}
                       style={{ width: '100%', padding: '10px 0', borderRadius: 8, border: 'none', backgroundColor: '#EFF6FF', color: '#1D4ED8', fontSize: 13, fontWeight: 700, fontFamily: 'system-ui', cursor: 'pointer' }}>
-                      Add to cart
+                      Choose options
                     </button>
                   </div>
                 </div>

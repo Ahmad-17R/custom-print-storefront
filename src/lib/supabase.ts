@@ -53,7 +53,7 @@ const localClient = {
       if (r.session) setSession(r.session, 'SIGNED_IN')
       return { data: { session: r.session }, error: r.error }
     },
-    async signInWithOAuth(_opts: unknown) {
+    async signInWithOAuth() {
       return { data: null, error: new Error('Google / Apple sign-in is turned off in local mode — use email and password.') }
     },
     async signOut() {
@@ -76,6 +76,9 @@ const setMember = (s: Session | null, event: string) => {
   if (s) localStorage.setItem(MEMBER_KEY, JSON.stringify(s)); else localStorage.removeItem(MEMBER_KEY)
   listeners.forEach(l => l(event, s))
 }
+
+// Is the signed-in password kept on our own server (local mode or a team login)?
+export const ownPassword = () => LOCAL_AUTH || !!readMember()
 
 function supabaseWithTeamLogins() {
   const real = createClient(supabaseUrl, supabaseAnon)

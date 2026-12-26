@@ -1,58 +1,57 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { useCart } from '../../context/CartContext'
+import { errorText, fetchCatalog } from '../../lib/api'
+import { getDesign, type Design } from '../lib/designs'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 
-// Map an editor template key back to its storefront product for the cart line
-const PRODUCT_INFO: Record<string, { slug: string; name: string; price: number }> = {
-  business_card: { slug: 'business-cards', name: 'Business Cards', price: 49 },
-  letterhead:    { slug: 'letterhead',     name: 'Letterhead',     price: 89 },
-}
-function productInfo(key: string) {
-  if (key.startsWith('business_card')) return PRODUCT_INFO.business_card
-  return PRODUCT_INFO[key] ?? PRODUCT_INFO.business_card
-}
-
-interface CapturedZone { id: string; label: string; width: number; height: number }
-interface CapturedDesign { productType: string; label: string; zones: CapturedZone[]; shots: Record<string, string> }
-
 export function DesignReviewPage() {
   const [params] = useSearchParams()
+  const id = params.get('design') ?? ''
+  const [design, setDesign] = useState<Design | null | undefined>()     // undefined while loading
+  useEffect(() => { let live = true; getDesign(id).then(d => { if (live) setDesign(d) }); return () => { live = false } }, [id])
+  if (design === undefined) return null
+  return <Review key={id} id={id} design={design?.sides.length ? design : null} />
+}
+
+function Review({ id, design }: { id: string; design: Design | null }) {
   const navigate = useNavigate()
   const { addItem } = useCart()
-  const product = params.get('product') ?? 'business_card'
-
-  // The editor stashes the rendered sides here before navigating.
-  const design = useMemo<CapturedDesign | null>(() => {
-    try { const d = JSON.parse(sessionStorage.getItem('inkora_design') || 'null'); return d && d.productType === product ? d : null } catch { return null }
-  }, [product])
-
-  const zones = design?.zones ?? [{ id: 'front', label: 'Front', width: 90, height: 54 }, { id: 'back', label: 'Back', width: 90, height: 54 }]
-  const [zoneId, setZoneId] = useState(zones[0]?.id ?? 'front')
-  const zone = zones.find(z => z.id === zoneId) ?? zones[0]
-  const shot = design?.shots?.[zoneId] ?? null
+  const [at, setAt] = useState(0)
   const [approved, setApprove] = useState(false)
+  const [error, setError] = useState('')
+  const zones = design?.sides ?? [], zone = zones[at] ?? { label: 'Front', width: 90, height: 54 }, file = zones[at]?.file
+  const show = useCallback((img: HTMLImageElement) => {
+    if (!file) return
+    const url = img.src = URL.createObjectURL(file)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
 
-  const editHref = `/editor?product=${product}`
-  const close = () => navigate(editHref)
-  const cont  = () => {
-    if (!approved) return
-    const info = productInfo(product)
-    const image = design?.shots?.[zones[0]?.id] ?? ''  // front thumbnail for the cart
-    addItem({ id: `${info.slug}::design::${Date.now()}`, slug: info.slug, name: info.name, image, options: [`Custom design (${design?.label ?? 'editor'})`], qty: 1, unitPrice: info.price })
-    navigate('/cart')
+  const close = () => navigate(design ? `/editor?design=${id}` : '/catalog')
+  const cont = async () => {
+    if (!approved || !design) return
+    try {
+      let line = design.line
+      if (!line) {        // the design tool was opened without choosing a product first
+        const product = (await fetchCatalog()).find(p => p.editorTemplate === design.templateKey)
+        if (!product) return setError('This product is not in the shop right now.')
+        line = { productId: product.id, slug: product.slug, name: product.name, options: [], unitPrice: Number(product.basePrice), qty: 1 }
+      }
+      addItem({ ...line, id: `design::${id}`, image: design.thumb, qty: line.qty || 1, designId: id })
+      navigate('/cart')
+    } catch (e) { setError(errorText(e)) }
   }
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 3000, background: '#fff', display: 'flex', fontFamily: FONT }}>
       {/* ── Left: the customer's actual design ── */}
       <div style={{ flex: 1, background: '#F4F4F5', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 32, minWidth: 0 }}>
-        <div style={{ maxWidth: 'min(72vw, 560px)', maxHeight: '62vh', width: `min(72vw, 560px, ${zone.height ? (62 * zone.width / zone.height) : 100}vh)` }}>
+        <div style={{ maxWidth: '100%', width: `min(560px, ${(62 * zone.width / zone.height).toFixed(2)}vh)` }}>
           <div style={{ width: '100%', aspectRatio: `${zone.width} / ${zone.height}`, background: '#fff', boxShadow: '0 12px 44px rgba(0,0,0,0.16)', borderRadius: 4, position: 'relative', overflow: 'hidden' }}>
-            {shot
-              ? <img src={shot} alt={`Your design ${zone.label}`} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+            {file
+              ? <img ref={show} alt={`Your design ${zone.label}`} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
               : <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94A3B8', fontSize: 13 }}>Your design ({zone.label})</div>}
           </div>
           <div style={{ textAlign: 'center', marginTop: 10, fontSize: 12, color: '#94A3B8' }}>{zone.width} × {zone.height} mm</div>
@@ -61,9 +60,9 @@ export function DesignReviewPage() {
         {/* Side toggle */}
         {zones.length > 1 && (
           <div style={{ display: 'flex', gap: 12, marginTop: 22 }}>
-            {zones.map(z => (
-              <button key={z.id} onClick={() => setZoneId(z.id)}
-                style={{ padding: '10px 26px', borderRadius: 8, fontFamily: FONT, fontSize: 14, fontWeight: 600, cursor: 'pointer', background: '#fff', color: '#111827', border: `1.5px solid ${zoneId === z.id ? '#111827' : '#E2E8F0'}` }}>
+            {zones.map((z, i) => (
+              <button key={z.label} onClick={() => setAt(i)}
+                style={{ padding: '10px 26px', borderRadius: 8, fontFamily: FONT, fontSize: 14, fontWeight: 600, cursor: 'pointer', background: '#fff', color: '#111827', border: `1.5px solid ${at === i ? '#111827' : '#E2E8F0'}` }}>
                 {z.label}
               </button>
             ))}
@@ -79,6 +78,7 @@ export function DesignReviewPage() {
 
         <h1 style={{ fontSize: 34, fontWeight: 800, color: '#111827', margin: '0 0 14px', letterSpacing: '-0.02em' }}>Review your design</h1>
         <p style={{ fontSize: 16, color: '#374151', margin: '0 0 28px' }}>Double-check the following details before you continue.</p>
+        {error && <div role="alert" style={{ background: '#FEF2F2', color: '#B91C1C', borderRadius: 8, padding: '10px 12px', fontSize: 13, marginBottom: 20 }}>{error}</div>}
         {!design && <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E', borderRadius: 8, padding: '10px 12px', fontSize: 13, marginBottom: 20 }}>We couldn't load your design preview — go back and open the editor again if the sides look blank.</div>}
 
         <ul style={{ listStyle: 'disc', paddingLeft: 22, margin: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -94,14 +94,14 @@ export function DesignReviewPage() {
           <span style={{ fontSize: 15, color: '#111827' }}>I have reviewed and approve my design.</span>
         </label>
 
-        <button onClick={cont} disabled={!approved}
+        <button onClick={cont} disabled={!approved || !design}
           style={{ width: '100%', padding: '15px 0', borderRadius: 10, border: 'none', fontFamily: FONT, fontSize: 16, fontWeight: 700, marginBottom: 12,
-            background: approved ? '#3FB6E6' : '#BFE6F5', color: '#fff', cursor: approved ? 'pointer' : 'not-allowed', transition: 'background 0.15s' }}>
+            background: approved && design ? '#3FB6E6' : '#BFE6F5', color: '#fff', cursor: approved && design ? 'pointer' : 'not-allowed', transition: 'background 0.15s' }}>
           Continue
         </button>
         <button onClick={close}
           style={{ width: '100%', padding: '14px 0', borderRadius: 10, background: '#fff', color: '#111827', border: '1.5px solid #E2E8F0', fontFamily: FONT, fontSize: 16, fontWeight: 600, cursor: 'pointer' }}>
-          Edit my design
+          {design ? 'Edit my design' : 'Browse products'}
         </button>
       </div>
     </div>

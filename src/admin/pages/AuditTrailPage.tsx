@@ -4,11 +4,12 @@ import { api } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 
-interface AuditLog { id: string; action: string; module: string; recordId: string | null; userId: string | null; ipAddress: string | null; createdAt: string; newValues: Record<string, unknown> | null }
+interface AuditLog { id: string; action: string; module: string; recordId: string | null; userId: string | null; userName: string | null; ipAddress: string | null; createdAt: string; newValues: Record<string, unknown> | null }
 const COLS = [
   { key: 'action',   label: 'Action',    width: 100 },
   { key: 'module',   label: 'Module',    width: 160 },
   { key: 'recordId', label: 'Record ID', width: 130 },
+  { key: 'who',      label: 'By',        width: 160 },
   { key: 'ipAddress', label: 'IP',       width: 130 },
   { key: 'createdAt', label: 'Timestamp', width: 170 },
 ]
@@ -23,11 +24,12 @@ export function AuditTrailPage() {
   const load = async () => { setLoading(true); try { const r = await api.get<{ data: AuditLog[] }>('/audit?pageSize=200'); setData(r.data) } finally { setLoading(false) } }
   useEffect(() => { load() }, [])
 
-  const filtered = data.filter(r => r.module.toLowerCase().includes(q.toLowerCase()) || r.action.toLowerCase().includes(q.toLowerCase()))
+  const filtered = data.filter(r => r.module.toLowerCase().includes(q.toLowerCase()) || r.action.toLowerCase().includes(q.toLowerCase()) || (r.userName ?? '').toLowerCase().includes(q.toLowerCase()))
   const rows = filtered.map(r => ({
     action:   <span style={{ color: ACTION_COLOR[r.action.toLowerCase()] ?? '#64748B', fontWeight: 700, fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: 0.5 }}>{r.action}</span>,
     module:   <span style={{ fontFamily: FONT, fontSize: 13 }}>{r.module.replace(/_/g, ' ')}</span>,
     recordId: r.recordId ? <code style={{ fontSize: 11, background: '#F1F5F9', padding: '2px 6px', borderRadius: 4 }}>{r.recordId.slice(0, 8)}…</code> : <span style={{ color: '#94A3B8', fontSize: 12 }}>—</span>,
+    who: r.userName ?? <span style={{ color: '#94A3B8', fontSize: 12 }}>—</span>,
     ipAddress: r.ipAddress ?? <span style={{ color: '#94A3B8', fontSize: 12 }}>—</span>,
     createdAt: new Date(r.createdAt).toLocaleString(),
   }))

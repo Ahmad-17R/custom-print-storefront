@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useCart } from '../../context/CartContext'
 import { fetchCatalog, fetchCatalogCategories, fetchStorefront, catalogImageUrl } from '../../lib/api'
-import type { StorefrontSettings } from '../../lib/api'
+import type { InfoPageKey, StorefrontSettings } from '../../lib/api'
+import { INFO_TITLES } from '../lib/infoPages'
 
 // ── Responsive hook ───────────────────────────────────────────────────────────
 function useWindowWidth() {
@@ -58,7 +59,6 @@ function HSlider({ children, itemWidth = 200, isMobile = false }: { children: Re
 const DARK  = '#0F172A'
 const BLUE  = '#1D4ED8'
 const LIGHT = '#EFF6FF'
-const AMBER = '#F59E0B'
 
 const u = (id: string, w = 600, h = 400) =>
   `https://images.unsplash.com/${id}?w=${w}&h=${h}&q=80&auto=format&fit=crop`
@@ -92,7 +92,7 @@ const TRUST_ICONS = {
 }
 
 const TRUST_ITEMS = [
-  { icon: 'star',  title: 'Over 18,000 5-star reviews', sub: 'Rated by Trustpilot users' },
+  { icon: 'star',  title: 'See it before we print',      sub: 'You approve a proof first' },
   { icon: 'pen',   title: 'Create with confidence',      sub: 'Design it yourself, or with help' },
   { icon: 'truck', title: 'Fast delivery across UAE',    sub: 'Pick the speed, get it on time' },
 ]
@@ -134,21 +134,7 @@ const TOOLS = [
   { title: 'Event display graphics',      name: 'Event Printing',           img: u('photo-1540575467063-178a50c2df87', 220, 130), slug: '/catalog' },
 ]
 
-const GALLERY = [
-  { handle: '@creative_uae',      img: u('photo-1572021335469-31706a17aaef', 260, 180) },
-  { handle: '@brandingdxb',       img: u('photo-1607082348824-0a96f2a4b9da', 260, 180) },
-  { handle: '@printlove_ae',      img: u('photo-1572375992501-4b0892d50c69', 260, 180) },
-  { handle: '@eventproabudhabi',  img: u('photo-1540575467063-178a50c2df87', 260, 180) },
-  { handle: '@shopbrand_dubai',   img: u('photo-1521572163474-6864f9cf17ab', 260, 180) },
-  { handle: '@thecreative_co',    img: u('photo-1576502200916-3808e07386a5', 260, 180) },
-  { handle: '@designhaus_ae',     img: u('photo-1561070791-2526d30994b5',    260, 180) },
-  { handle: '@packcraft_dubai',   img: u('photo-1600275669439-14e40452d20b', 260, 180) },
-  { handle: '@stickerclub_uae',   img: u('photo-1583485088034-697b5bc54ccd', 260, 180) },
-  { handle: '@printco_abudhabi',  img: u('photo-1586281380349-632531db7ed4', 260, 180) },
-]
 
-const FOOTER_HELP    = ['My Account', 'Shipping & Delivery', 'Contact & Support', 'Ideas & Advice', 'Accessibility']
-const FOOTER_COMPANY = ['About Us', 'Careers in UAE', 'Ambassador Program', 'For Media', 'Sustainability', 'Privacy Policy', 'Terms & Conditions']
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export function HomePage() {
@@ -206,7 +192,7 @@ export function HomePage() {
   // Resolved storefront content — admin settings when present, else built-in defaults.
   const announcementOn = sf ? sf.announcement.enabled : true
   const announcementText = sf?.announcement.text
-  const promoOn = sf ? sf.promo.enabled : true
+  const promoOn = !!sf?.promo.enabled
   const heroImages = sf && sf.hero.images.length ? sf.hero.images.map(catalogImageUrl) : HERO_IMAGES
   const heroHeadline = sf?.hero.headline ?? 'If you need it, we print it.'
   const heroSubtext  = sf?.hero.subtext ?? "From branded business products to beautiful corporate gifts — we've got the product for you. Easy-to-use design tools and same-week delivery across UAE."
@@ -225,9 +211,11 @@ export function HomePage() {
     ? sf.mustHaves.items.map(i => ({ name: i.title, img: catalogImageUrl(i.image) || u('photo-1607082348824-0a96f2a4b9da', 260, 180), slug: i.href || '/catalog' }))
     : MUST_HAVES
   const toolsOn = sf ? sf.tools.enabled : true
-  const galleryOn = sf ? sf.gallery.enabled : true
-  const contactPhone = sf?.contact.phone ?? '+971 4 000 0000'
-  const DEFAULT_WEB_BANNER = { enabled: true, eyebrow: 'MyPrintingWorld · Web & IT', headline: 'Need a website for your business?', text: "We don't just print — our in-house team builds fast, modern business websites, online stores and booking systems. From your logo to your domain, we get you online.", features: ['Business websites', 'Online stores', 'Hosting & domains'], ctaLabel: 'Book a free consultation', ctaHref: '', secondaryLabel: 'See our work', secondaryHref: '/catalog' }
+  const gallery = sf?.gallery.enabled ? sf.gallery.items ?? [] : []
+  const infoLinks = (...keys: InfoPageKey[]) => keys.filter(k => sf?.pages?.[k]?.trim()).map(k => ({ label: INFO_TITLES[k], href: `/info/${k}` }))
+  const contactPhone = sf?.contact.phone ?? ''
+  const contactTel = `tel:${contactPhone.replace(/[^\d+]/g, '')}`
+  const DEFAULT_WEB_BANNER = { enabled: true, eyebrow: 'MyPrintingWorld · Web & IT', headline: 'Need a website for your business?', text: "We don't just print — our in-house team builds fast, modern business websites, online stores and booking systems. From your logo to your domain, we get you online.", features: ['Business websites', 'Online stores', 'Hosting & domains'], ctaLabel: 'Book a free consultation', ctaHref: '/contact?type=consultation', secondaryLabel: 'See our work', secondaryHref: '/catalog' }
   const webBanner = sf?.webBanner ?? DEFAULT_WEB_BANNER
   const webBannerOn = sf ? sf.webBanner.enabled : true
 
@@ -293,7 +281,8 @@ export function HomePage() {
           <Link to="/catalog" style={{ color: '#555', textDecoration: 'none' }}>All Products</Link>
           <Link to="/catalog" style={{ color: '#555', textDecoration: 'none' }}>Corporate Pricing</Link>
           <Link to="/editor"  style={{ color: '#555', textDecoration: 'none' }}>Design Studio</Link>
-          <a href="tel:+97140000000" style={{ color: '#555', textDecoration: 'none' }}>{contactPhone}</a>
+          <Link to="/contact" style={{ color: '#555', textDecoration: 'none' }}>Contact us</Link>
+          {contactPhone && <a href={contactTel} style={{ color: '#555', textDecoration: 'none' }}>{contactPhone}</a>}
         </div>
       )}
 
@@ -439,7 +428,8 @@ export function HomePage() {
           <Link to="/catalog" onClick={() => setMenuOpen(false)} style={{ color: '#555', textDecoration: 'none', fontSize: 13 }}>All Products</Link>
           <Link to="/catalog" onClick={() => setMenuOpen(false)} style={{ color: '#555', textDecoration: 'none', fontSize: 13 }}>Corporate Pricing</Link>
           <Link to="/editor"  onClick={() => setMenuOpen(false)} style={{ color: '#555', textDecoration: 'none', fontSize: 13 }}>Design Studio</Link>
-          <a href="tel:+97140000000" style={{ color: '#555', textDecoration: 'none', fontSize: 13 }}>{contactPhone}</a>
+          <Link to="/contact" onClick={() => setMenuOpen(false)} style={{ color: '#555', textDecoration: 'none', fontSize: 13 }}>Contact us</Link>
+          {contactPhone && <a href={contactTel} style={{ color: '#555', textDecoration: 'none', fontSize: 13 }}>{contactPhone}</a>}
         </div>
       )}
 
@@ -458,16 +448,9 @@ export function HomePage() {
       {promoOn && (
       <div style={{ background: DARK, color: '#fff', padding: `8px ${px}px`, fontSize: isMobile ? 11 : 13, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <div style={{ flex: 1 }}>
-          {sf ? (
-            <>
-              <strong>{sf.promo.text}{sf.promo.code ? ` | Code: ${sf.promo.code}` : ''}</strong>
-              {!isMobile && sf.promo.detail ? ` | ${sf.promo.detail}` : ''}
-              {!isMobile && sf.promo.ctaLabel ? <>{' | '}<Link to={sf.promo.ctaHref || '/catalog'} style={{ color: '#fff', textDecoration: 'underline' }}>{sf.promo.ctaLabel}</Link></> : ''}
-            </>
-          ) : isMobile
-            ? <><strong>AED 220 off orders AED 730+</strong> | Code: MPW30</>
-            : <><strong>Buy More, Save More: AED 220 off orders AED 730+ | Code: MPW30</strong>{' | '}Ends Aug 31 | <Link to="/catalog" style={{ color: '#fff', textDecoration: 'underline' }}>Offer details</Link>{' | '}<Link to="/catalog" style={{ color: '#fff', textDecoration: 'underline' }}>Save now</Link></>
-          }
+          <strong>{sf!.promo.text}{sf!.promo.code ? ` | Code: ${sf!.promo.code}` : ''}</strong>
+          {!isMobile && sf!.promo.detail ? ` | ${sf!.promo.detail}` : ''}
+          {!isMobile && sf!.promo.ctaLabel ? <>{' | '}<Link to={sf!.promo.ctaHref || '/catalog'} style={{ color: '#fff', textDecoration: 'underline' }}>{sf!.promo.ctaLabel}</Link></> : ''}
         </div>
         <span>›</span>
       </div>
@@ -588,9 +571,7 @@ export function HomePage() {
               </div>
             )}
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>
-              {webBanner.ctaLabel && (webBanner.ctaHref
-                ? <button onClick={() => navigate(webBanner.ctaHref)} style={{ background: '#38BDF8', color: '#04263A', border: 'none', padding: '12px 24px', fontSize: 14, borderRadius: 12, cursor: 'pointer', fontFamily: font, fontWeight: 700 }}>{webBanner.ctaLabel}</button>
-                : <a href={`tel:${contactPhone.replace(/\s/g, '')}`} style={{ background: '#38BDF8', color: '#04263A', border: 'none', padding: '12px 24px', fontSize: 14, borderRadius: 12, cursor: 'pointer', fontFamily: font, fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 8 }}>{webBanner.ctaLabel}</a>)}
+              {webBanner.ctaLabel && <button onClick={() => navigate(webBanner.ctaHref || '/contact?type=consultation')} style={{ background: '#38BDF8', color: '#04263A', border: 'none', padding: '12px 24px', fontSize: 14, borderRadius: 12, cursor: 'pointer', fontFamily: font, fontWeight: 700 }}>{webBanner.ctaLabel}</button>}
               {webBanner.secondaryLabel && (
                 <button onClick={() => navigate(webBanner.secondaryHref || '/catalog')} style={{ background: 'transparent', color: '#fff', border: '1px solid rgba(255,255,255,0.35)', padding: '12px 22px', fontSize: 14, borderRadius: 12, cursor: 'pointer', fontFamily: font, fontWeight: 600 }}>{webBanner.secondaryLabel}</button>
               )}
@@ -715,18 +696,18 @@ export function HomePage() {
       )}
 
       {/* ── UGC Gallery ──────────────────────────────────────────────────────── */}
-      {galleryOn && (
+      {gallery.length > 0 && (
       <section style={{ padding: sectionPad }}>
         <h2 style={{ fontSize: isMobile ? 16 : 20, fontWeight: 700, margin: '0 0 4px', fontFamily: font }}>Made by you, #MadeWithMyPrintingWorld</h2>
         <p style={{ fontSize: 13, color: '#666', margin: '0 0 16px' }}>
           {isMobile ? 'Tag us @MyPrintingWorld to be featured.' : 'We love to see your custom creations. Tag us @MyPrintingWorld and #MadeWithMyPrintingWorld for a chance to be featured.'}
         </p>
         <HSlider itemWidth={itemW} isMobile={isMobile}>
-          {GALLERY.map(g => (
-            <div key={g.handle} style={{ flexShrink: 0, width: itemW }}>
-              <img src={g.img} alt={g.handle} style={{ width: itemW, height: collH, objectFit: 'cover', display: 'block', borderRadius: 12 }}
+          {gallery.map((g, i) => (
+            <div key={i} style={{ flexShrink: 0, width: itemW }}>
+              <img src={catalogImageUrl(g.image)} alt={g.title} style={{ width: itemW, height: collH, objectFit: 'cover', display: 'block', borderRadius: 12 }}
                 onError={e => { (e.currentTarget as HTMLImageElement).style.background = '#e2e8f0' }} />
-              <div style={{ fontSize: 11, color: '#666', marginTop: 6 }}>{g.handle}</div>
+              <div style={{ fontSize: 11, color: '#666', marginTop: 6 }}>{g.title}</div>
             </div>
           ))}
         </HSlider>
@@ -770,7 +751,7 @@ export function HomePage() {
           color: '#cdd5e0',
           padding: isMobile ? `32px ${px}px` : `40px ${px}px`,
           display: 'grid',
-          gridTemplateColumns: isMobile ? '1fr 1fr' : isTablet ? '1fr 1fr 1fr' : '1.4fr 1fr 1fr 1fr',
+          gridTemplateColumns: isMobile ? '1fr 1fr' : '1.4fr 1fr 1fr',
           gap: isMobile ? '24px 20px' : 30,
         }}>
           {/* Brand col — full width on mobile */}
@@ -785,25 +766,15 @@ export function HomePage() {
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: '#fff', marginBottom: 10 }}>Let Us Help</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {FOOTER_HELP.map(f => <a key={f} href="#" style={{ fontSize: 12, color: '#cdd5e0', textDecoration: 'none' }}>{f}</a>)}
+              {[{ label: 'My account', href: '/account' }, { label: 'Contact us', href: '/contact' }, { label: 'Book a consultation', href: '/contact?type=consultation' }, ...infoLinks('shipping', 'faq', 'files')].map(l => <Link key={l.href} to={l.href} style={{ fontSize: 12, color: '#cdd5e0', textDecoration: 'none' }}>{l.label}</Link>)}
             </div>
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: '#fff', marginBottom: 10 }}>Our Company</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {FOOTER_COMPANY.map(f => <a key={f} href="#" style={{ fontSize: 12, color: '#cdd5e0', textDecoration: 'none' }}>{f}</a>)}
+              {[{ label: 'All products', href: '/catalog' }, ...infoLinks('about', 'privacy', 'terms', 'refund')].map(l => <Link key={l.href} to={l.href} style={{ fontSize: 12, color: '#cdd5e0', textDecoration: 'none' }}>{l.label}</Link>)}
             </div>
           </div>
-          {!isMobile && (
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: '#fff', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill={AMBER} stroke={AMBER} strokeWidth="1"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                Trustpilot
-              </div>
-              <div style={{ fontSize: 12 }}>TrustScore 4.8 <span style={{ color: '#9db4d4' }}>3,256 reviews</span></div>
-              <div style={{ fontSize: 11, color: '#9db4d4', marginTop: 10 }}>Our customers rate us Excellent on Trustpilot</div>
-            </div>
-          )}
         </div>
       </footer>
 
@@ -813,9 +784,7 @@ export function HomePage() {
           <div style={{ display: 'flex', gap: isMobile ? 10 : 16, flexWrap: 'wrap' }}>
             {!isMobile && <span>{contactPhone}</span>}
             <Link to="/" style={{ color: '#9db4d4', textDecoration: 'none' }}>Home</Link>
-            <a href="#" style={{ color: '#9db4d4', textDecoration: 'none' }}>Privacy Policy</a>
-            {!isMobile && <a href="#" style={{ color: '#9db4d4', textDecoration: 'none' }}>Terms and Conditions</a>}
-            {!isMobile && <a href="#" style={{ color: '#9db4d4', textDecoration: 'none' }}>Legal</a>}
+            {infoLinks('privacy', 'terms').map(l => <Link key={l.href} to={l.href} style={{ color: '#9db4d4', textDecoration: 'none' }}>{l.label}</Link>)}
           </div>
           <div>© 2024–{year} MyPrintingWorld.</div>
         </div>

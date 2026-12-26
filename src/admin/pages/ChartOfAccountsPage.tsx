@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, SearchInput, Badge } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -52,8 +52,8 @@ function RenameModal({ acc, onClose, onSaved }: { acc: Account; onClose: () => v
     try {
       await api.patch(`/chart-of-accounts/${acc.id}`, { name: name.trim() })
       onSaved(); onClose()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed to save')
+    } catch (e) {
+      setErr(errorText(e, 'Failed to save'))
     } finally { setSaving(false) }
   }
 

@@ -1,44 +1,25 @@
-import { ReactNode, useEffect, useState } from 'react'
-import { AdminLayout, Table, SearchInput, Badge } from '../components/AdminLayout'
+import { useState } from 'react'
+import { AdminLayout, Badge, SearchInput, Table } from '../components/AdminLayout'
+import { ListState, useLoad } from '../components/ui'
 import { api } from '../../lib/api'
+import { aed, day } from '../lib/styles'
 
-type Sub = { id: string; customerId: string; status: string; startDate: string; endDate: string | null; renewsAt: string | null; plan?: { name: string; price: number; billingCycle: string } }
-
-const statusColor: Record<string, string> = { active: 'green', paused: 'yellow', cancelled: 'red', expired: 'gray' }
+interface Item { id: string; customerId: string; status: string; startDate: string; renewsAt: string | null; plan?: { name: string; price: string; billingCycle: string } }
+const COLOR: Record<string, string> = { active: '#10B981', paused: '#F59E0B', cancelled: '#EF4444', expired: '#64748B' }
 
 export function SubscriptionsPage() {
-  const [rows, setRows] = useState<Sub[]>([])
-  const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('all')
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    api.get('/subscriptions?pageSize=200').then(r => { setRows(r.data); setLoading(false) }).catch(() => setLoading(false))
-  }, [])
-
-  const statuses = ['all', 'active', 'paused', 'cancelled', 'expired']
-  const filtered = rows
-    .filter(r => filter === 'all' || r.status === filter)
-    .filter(r => r.plan?.name.toLowerCase().includes(search.toLowerCase()) || r.customerId.includes(search))
-
-  const tableRows: Record<string, ReactNode>[] = filtered.map(r => ({
-    Plan: r.plan?.name ?? '—',
-    'Customer ID': r.customerId,
-    Price: r.plan ? `AED ${r.plan.price.toFixed(2)} / ${r.plan.billingCycle}` : '—',
-    Status: <Badge color={statusColor[r.status] ?? 'gray'}>{r.status}</Badge>,
-    'Start Date': new Date(r.startDate).toLocaleDateString(),
-    'Renews At': r.renewsAt ? new Date(r.renewsAt).toLocaleDateString() : '—',
-  }))
-
+  const [q, setQ] = useState('')
+  const { data, error, loading, reload } = useLoad(() => api.get<{ data: Item[] }>('/subscriptions?pageSize=200').then(r => r.data), 'subscriptions')
+  const rows = (data ?? []).filter(r => `${r.plan?.name} ${r.status} ${r.customerId}`.toLowerCase().includes(q.toLowerCase()))
   return (
-    <AdminLayout title="Subscriptions">
-      <SearchInput value={search} onChange={setSearch} placeholder="Search subscriptions..." />
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-        {statuses.map(s => (
-          <button key={s} onClick={() => setFilter(s)} style={{ padding: '4px 14px', borderRadius: 20, cursor: 'pointer', fontWeight: filter === s ? 600 : 400, background: filter === s ? '#0F172A' : 'transparent', color: filter === s ? '#fff' : 'inherit', border: '1px solid #E2E8F0' }}>{s}</button>
-        ))}
-      </div>
-      <Table columns={['Plan', 'Customer ID', 'Price', 'Status', 'Start Date', 'Renews At']} rows={tableRows} loading={loading} />
+    <AdminLayout title="Subscriptions" actions={<SearchInput value={q} onChange={setQ} placeholder="Plan, status or customer ID…" />}>
+      <ListState loading={loading} error={error} reload={reload} empty={!rows.length && 'Nothing here yet.'}>
+        <Table columns={[{ key: 'plan', label: 'Plan' }, { key: 'customer', label: 'Customer ID' }, { key: 'price', label: 'Price' }, { key: 'status', label: 'Status' }, { key: 'start', label: 'Started' }, { key: 'renews', label: 'Renews' }]}
+          rows={rows.map(r => ({
+            plan: r.plan?.name ?? '—', customer: r.customerId, price: r.plan ? `${aed(r.plan.price)} / ${r.plan.billingCycle}` : '—',
+            status: <Badge label={r.status} color={COLOR[r.status] ?? '#64748B'} />, start: day(r.startDate), renews: day(r.renewsAt),
+          }))} />
+      </ListState>
     </AdminLayout>
   )
 }

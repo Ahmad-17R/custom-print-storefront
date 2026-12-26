@@ -2,20 +2,19 @@ import { useEffect, useState, useCallback } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { AdminLayout, StatCard, StatGrid, Badge } from '../components/AdminLayout'
 import { AdminOrderInformation, AdminOrderDetails, type AdminOrderDetail } from '../components/AdminOrderDetails'
-import { api, catalogImageUrl } from '../../lib/api'
+import { api, catalogImageUrl, errorText } from '../../lib/api'
 import { TruckIcon, InvoiceIcon } from '../components/icons'
-import { useAuth } from '../lib/AuthContext'
 import { OrderPortalPanel } from '../components/OrderPortalPanel'
+import { OrderMoney, orderBalance } from '../components/OrderMoney'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
 const BLUE = '#3B82F6'
 const fmt = (n: number) => Number(n).toLocaleString(undefined, { minimumFractionDigits: 2 })
-const digits = (s?: string | null) => (s ?? '').replace(/[^\d]/g, '')
 
 // Soft guards (UAE: COD is valid, so warn + confirm rather than hard-block).
-type GuardOrder = { orderNumber: string; total: string | number; amountPaid?: string | number | null; proofStatus?: string | null }
-const balanceOf = (o: GuardOrder) => Math.round((Number(o.total) - Number(o.amountPaid ?? 0)) * 100) / 100
+type GuardOrder = Parameters<typeof orderBalance>[0] & { orderNumber: string; proofStatus?: string | null }
+const balanceOf = orderBalance
 function confirmShip(o: GuardOrder): boolean {
   const bal = balanceOf(o)
   const proofPending = o.proofStatus === 'sent' || o.proofStatus === 'changes_requested'
@@ -62,17 +61,17 @@ function JobPanel({ orderId, job, suppliers, materials, workers, whStock, onChan
   const [err, setErr]     = useState('')
   const [editId, setEditId] = useState(''); const [editQty, setEditQty] = useState('')
 
-  const patch = async (body: Record<string, any>) => { await api.patch(`/orders/${orderId}/jobs/${job.id}`, body); onChanged() }
+  const patch = async (body: Record<string, unknown>) => { await api.patch(`/orders/${orderId}/jobs/${job.id}`, body); onChanged() }
   const addMaterial = async () => {
     if (!mName.trim()) return
     setErr('')
     try { await api.post(`/orders/${orderId}/jobs/${job.id}/materials`, { name: mName.trim(), materialId: mId || undefined, quantity: parseFloat(mQty) || 1 }); setMName(''); setMId(''); setMQty('1'); setAdd(false); onChanged() }
-    catch (e: any) { setErr(e?.message ?? 'Could not add') }
+    catch (e) { setErr(errorText(e, 'Could not add')) }
   }
   const saveEdit = async (id: string) => {
     setErr('')
     try { await api.patch(`/orders/${orderId}/jobs/${job.id}/materials/${id}`, { quantity: parseFloat(editQty) || 1 }); setEditId(''); onChanged() }
-    catch (e: any) { setErr(e?.message ?? 'Could not update') }
+    catch (e) { setErr(errorText(e, 'Could not update')) }
   }
   const delMaterial = async (id: string) => { await api.delete(`/orders/${orderId}/jobs/${job.id}/materials/${id}`); onChanged() }
 
@@ -172,91 +171,10 @@ function JobPanel({ orderId, job, suppliers, materials, workers, whStock, onChan
 }
 
 // ── Handling drawer ───────────────────────────────────────────────────────────
-// Installment payments panel — deposit + balance collection, mirroring walk-in sales.
-function PaymentPanel({ order, canRecord, onRecorded }: { order: AdminOrderDetail; canRecord: boolean; onRecorded: () => void }) {
-  const total = Number(order.total)
-  const paid = Number(order.amountPaid ?? 0)
-  const balance = Math.round((total - paid) * 100) / 100
-  const [amount, setAmount] = useState('')
-  const [method, setMethod] = useState('cash')
-  const [note, setNote] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [err, setErr] = useState('')
-  const [open, setOpen] = useState(false)
-
-  const record = async () => {
-    setSaving(true); setErr('')
-    try {
-      await api.post(`/orders/${order.id}/payments`, { amount: Number(amount), method, note: note.trim() || undefined, type: 'installment' })
-      setAmount(''); setNote(''); setOpen(false); onRecorded()
-    } catch (e: any) { setErr(e?.message ?? 'Could not record payment') } finally { setSaving(false) }
-  }
-
-  const pill = (label: string, value: string, color: string) => (
-    <div style={{ flex: 1, textAlign: 'center' }}><div style={{ fontSize: 10, color: '#94A3B8', fontWeight: 600 }}>{label}</div><div style={{ fontSize: 15, fontWeight: 800, color }}>{value}</div></div>
-  )
-  const phone = digits(order.contactPhone)
-  const email = order.contactEmail ?? order.customer?.email ?? ''
-
-  return (
-    <div style={{ padding: '14px 20px', borderBottom: '1px solid #F1F5F9' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-        <span style={{ fontWeight: 700, fontSize: 14, color: DARK }}>Payments</span>
-        {order.requiresDeposit && <span style={{ fontSize: 11, fontWeight: 700, color: '#B45309', background: '#FEF3C7', padding: '2px 8px', borderRadius: 999 }}>Deposit order · balance in installments</span>}
-      </div>
-      <div style={{ display: 'flex', gap: 8, padding: '10px 0', borderTop: '1px solid #F8FAFC', borderBottom: '1px solid #F1F5F9', marginBottom: 10 }}>
-        {pill('Total', `AED ${fmt(total)}`, DARK)}
-        {pill('Paid', `AED ${fmt(paid)}`, '#059669')}
-        {pill('Balance', `AED ${fmt(balance)}`, balance > 0 ? '#DC2626' : '#059669')}
-      </div>
-
-      {order.payments && order.payments.length > 0 && (
-        <div style={{ marginBottom: 10 }}>
-          {order.payments.map(p => (
-            <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#475569', padding: '3px 0' }}>
-              <span style={{ textTransform: 'capitalize' }}>{p.type} · {p.method}{p.recordedBy ? ` · ${p.recordedBy.name}` : ''}</span>
-              <span style={{ fontWeight: 600 }}>AED {fmt(Number(p.amount))} · {new Date(p.paidAt).toLocaleDateString()}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {balance > 0 && (phone || email) && (
-        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-          {phone && <a href={`https://wa.me/${phone}?text=${encodeURIComponent(`Hello, regarding your order ${order.orderNumber}: the remaining balance is AED ${balance.toFixed(2)}.`)}`} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 600, color: '#059669', textDecoration: 'none', border: '1px solid #A7F3D0', borderRadius: 8, padding: '5px 10px' }}>WhatsApp balance</a>}
-          {email && <a href={`mailto:${email}?subject=${encodeURIComponent(`Invoice for order ${order.orderNumber}`)}&body=${encodeURIComponent(`Your remaining balance is AED ${balance.toFixed(2)}.`)}`} style={{ fontSize: 12, fontWeight: 600, color: '#2563EB', textDecoration: 'none', border: '1px solid #BFDBFE', borderRadius: 8, padding: '5px 10px' }}>Email invoice</a>}
-        </div>
-      )}
-
-      {balance <= 0 ? <div style={{ fontSize: 12, color: '#059669', fontWeight: 600 }}>Fully paid ✓</div>
-        : !canRecord ? <div style={{ fontSize: 11, color: '#94A3B8' }}>You do not have permission to record payments.</div>
-        : !open ? <button onClick={() => { setOpen(true); setAmount(String(balance)) }} style={{ background: DARK, color: '#fff', border: 'none', borderRadius: 8, padding: '7px 16px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>+ Record payment</button>
-        : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: '#F8FAFC', padding: 12, borderRadius: 8 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <div><label style={{ fontSize: 11, fontWeight: 600, color: '#64748B' }}>Amount (AED)</label><input type="number" min={0} step="0.01" value={amount} onChange={e => setAmount(e.target.value)} style={inp} /></div>
-              <div><label style={{ fontSize: 11, fontWeight: 600, color: '#64748B' }}>Method</label>
-                <select value={method} onChange={e => setMethod(e.target.value)} style={inp}><option value="cash">Cash</option><option value="card">Card</option><option value="bank">Bank transfer</option></select>
-              </div>
-            </div>
-            <div><label style={{ fontSize: 11, fontWeight: 600, color: '#64748B' }}>Note (optional)</label><input value={note} onChange={e => setNote(e.target.value)} style={inp} placeholder="e.g. 2nd installment" /></div>
-            {err && <div style={{ color: '#EF4444', fontSize: 12 }}>{err}</div>}
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button onClick={() => { setOpen(false); setErr('') }} style={{ background: '#fff', border: '1px solid #E2E8F0', borderRadius: 8, padding: '6px 14px', fontSize: 12, cursor: 'pointer' }}>Cancel</button>
-              <button onClick={record} disabled={saving || !amount} style={{ background: '#059669', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 16px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{saving ? 'Saving…' : 'Record'}</button>
-            </div>
-          </div>
-        )}
-    </div>
-  )
-}
-
 function OrderDrawer({ orderId, warehouses, suppliers, materials, onClose, onUpdated }: {
   orderId: string; warehouses: Ref[]; suppliers: Ref[]; materials: { id: string; name: string; unit: string }[]; onClose: () => void; onUpdated: () => void
 }) {
   const navigate = useNavigate()
-  const { can } = useAuth()
-  const canRecord = can('feature.record_payments')
   const [order, setOrder]   = useState<OnlineOrder | null>(null)
   const [workers, setWorkers] = useState<Worker[]>([])
   const [whStock, setWhStock] = useState<Record<string, number>>({})
@@ -280,9 +198,13 @@ function OrderDrawer({ orderId, warehouses, suppliers, materials, onClose, onUpd
     if (!warehouseId) return
     setSaving(true); setErr('')
     try { await api.patch(`/orders/${orderId}/handling-warehouse`, { warehouseId }); await reloadAll() }
-    catch (e: any) { setErr(e?.message ?? 'Could not set warehouse') } finally { setSaving(false) }
+    catch (e) { setErr(errorText(e, 'Could not set warehouse')) } finally { setSaving(false) }
   }
-  const markDelivered = async () => { if (order && !confirmDeliver(order as GuardOrder)) return; await api.patch(`/orders/${orderId}/status`, { status: 'delivered' }); await reloadAll() }
+  const markDelivered = async () => {
+    if (order && !confirmDeliver(order as GuardOrder)) return
+    setErr('')
+    try { await api.patch(`/orders/${orderId}/status`, { status: 'delivered' }); await reloadAll() } catch (e) { setErr((e as Error).message) }
+  }
 
   const shell = (body: React.ReactNode) => (
     <>
@@ -309,7 +231,7 @@ function OrderDrawer({ orderId, warehouses, suppliers, materials, onClose, onUpd
           </div>
         </div>
         <AdminOrderInformation order={order} onUpdated={reloadAll} />
-        <PaymentPanel order={order} canRecord={canRecord} onRecorded={reloadAll} />
+        <OrderMoney order={order} onChanged={reloadAll} />
         <OrderPortalPanel order={order} onChanged={reloadAll} />
         <div style={{ marginTop: 24, textAlign: 'center', maxWidth: 380, margin: '24px auto 0' }}>
           <div style={{ fontSize: 15, fontWeight: 700, color: DARK, marginBottom: 8 }}>Which warehouse is handling this order?</div>
@@ -341,15 +263,16 @@ function OrderDrawer({ orderId, warehouses, suppliers, materials, onClose, onUpd
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', borderBottom: '1px solid #F1F5F9' }}>
         {[
           { l: 'Order Total', v: `AED ${fmt(Number(order.total))}`, c: DARK },
-          { l: 'Balance', v: `AED ${fmt(Number(order.total) - Number(order.amountPaid ?? 0))}`, c: (Number(order.total) - Number(order.amountPaid ?? 0)) > 0 ? '#DC2626' : '#10B981' },
+          { l: 'Balance', v: `AED ${fmt(orderBalance(order))}`, c: orderBalance(order) > 0 ? '#DC2626' : '#10B981' },
           { l: 'Status', v: S_LABEL[order.status] ?? order.status, c: S_COLOR[order.status] ?? DARK },
         ].map(x => <div key={x.l} style={{ padding: '12px 16px', textAlign: 'center', borderRight: '1px solid #F1F5F9' }}><div style={{ fontSize: 10, color: '#94A3B8', fontWeight: 600 }}>{x.l}</div><div style={{ fontSize: 14, fontWeight: 700, color: x.c }}>{x.v}</div></div>)}
       </div>
 
       <AdminOrderInformation order={order} onUpdated={reloadAll} />
 
-      <PaymentPanel order={order} canRecord={canRecord} onRecorded={reloadAll} />
+      <OrderMoney order={order} onChanged={reloadAll} />
       <OrderPortalPanel order={order} onChanged={reloadAll} />
+      {err && <div role="alert" style={{ margin: '10px 20px', background: '#FEF2F2', color: '#B91C1C', borderRadius: 8, padding: '9px 12px', fontSize: 13 }}>{err}</div>}
 
       {/* Warehouse bar */}
       <div style={{ padding: '8px 20px', borderBottom: '1px solid #F1F5F9', display: 'flex', alignItems: 'center', gap: 10, background: '#F8FAFC' }}>
@@ -465,7 +388,7 @@ export function OnlineOrderHandlingPage() {
                   {unassigned > 0 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 999, background: '#FEF2F2', color: '#DC2626' }}>{unassigned} unassigned</span>}
                   <div style={{ minWidth: 100, textAlign: 'right', fontFamily: FONT }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: DARK }}>AED {fmt(Number(o.total))}</div>
-                    {(Number(o.total) - Number(o.amountPaid ?? 0)) > 0.001 && Number(o.amountPaid ?? 0) > 0 && <div style={{ fontSize: 10, color: '#DC2626', fontWeight: 600 }}>Bal AED {fmt(Number(o.total) - Number(o.amountPaid ?? 0))}</div>}
+                    {orderBalance(o) > 0 && Number(o.amountPaid ?? 0) > 0 && <div style={{ fontSize: 11, color: '#DC2626', fontWeight: 600 }}>Bal AED {fmt(orderBalance(o))}</div>}
                   </div>
                   <button onClick={() => navigate(`/admin/invoice/${o.id}`)} title="Print the tax invoice" style={{ background: '#fff', color: DARK, border: '1px solid #CBD5E1', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 600, fontFamily: FONT, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}><InvoiceIcon /> Invoice</button>
                   <button onClick={() => openView(o.id)} style={{ background: '#fff', color: DARK, border: '1px solid #CBD5E1', borderRadius: 8, padding: '7px 16px', fontSize: 12, fontWeight: 600, fontFamily: FONT, cursor: 'pointer' }}>View</button>

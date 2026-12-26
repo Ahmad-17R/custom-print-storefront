@@ -8,8 +8,8 @@ const DARK = '#0F172A'
 type DNStatus = 'draft' | 'dispatched' | 'delivered' | 'cancelled'
 interface DeliveryNote {
   id: string; status: DNStatus; deliveryDate: string | null; deliveredBy: string | null; notes: string | null; createdAt: string
-  salesOrder: { orderNumber: string; customer: { fullName: string | null; email: string } }
-  warehouse: { id: string; name: string }
+  salesOrder: { orderNumber: string; customer: { fullName: string | null; email: string } } | null
+  warehouse: { id: string; name: string } | null
   _count: { items: number }
 }
 
@@ -32,11 +32,11 @@ export function DeliveryNotesPage() {
   const load = async () => { setLoading(true); try { const r = await api.get<{ data: DeliveryNote[] }>('/delivery-notes?pageSize=200'); setData(r.data) } finally { setLoading(false) } }
   useEffect(() => { load() }, [])
 
-  const filtered = data.filter(r => (statusFilter === 'all' || r.status === statusFilter) && (r.salesOrder.orderNumber.toLowerCase().includes(q.toLowerCase()) || (r.salesOrder.customer.fullName ?? '').toLowerCase().includes(q.toLowerCase())))
+  const filtered = data.filter(r => (statusFilter === 'all' || r.status === statusFilter) && ((r.salesOrder?.orderNumber ?? '—').toLowerCase().includes(q.toLowerCase()) || (r.salesOrder?.customer.fullName ?? '').toLowerCase().includes(q.toLowerCase())))
   const rows = filtered.map(r => ({
-    id: r.id.slice(0, 8).toUpperCase(), soNumber: r.salesOrder.orderNumber,
-    customer: r.salesOrder.customer.fullName ?? r.salesOrder.customer.email,
-    warehouse: r.warehouse.name, items: r._count.items,
+    id: r.id.slice(0, 8).toUpperCase(), soNumber: (r.salesOrder?.orderNumber ?? '—'),
+    customer: r.salesOrder?.customer.fullName ?? r.salesOrder?.customer.email ?? '—',
+    warehouse: r.warehouse?.name ?? '—', items: r._count.items,
     status: <Badge label={STATUS_LABEL[r.status] ?? r.status} color={STATUS_COLOR[r.status] ?? '#64748B'} />,
     deliveryDate: r.deliveryDate ? r.deliveryDate.slice(0, 10) : '—',
   }))

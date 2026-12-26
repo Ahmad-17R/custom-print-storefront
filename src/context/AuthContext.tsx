@@ -7,7 +7,8 @@ interface AuthContextValue {
   session: Session | null
   loading: boolean
   signIn: (email: string, password: string) => Promise<void>
-  signUp: (name: string, email: string, password: string) => Promise<void>
+  // false = the account exists, but its email has to be confirmed before the first sign-in
+  signUp: (name: string, email: string, password: string) => Promise<boolean>
   signInWithGoogle: () => Promise<void>
   signInWithApple: () => Promise<void>
   signOut: () => Promise<void>
@@ -41,12 +42,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const signUp = async (name: string, email: string, password: string) => {
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: { data: { full_name: name } },
     })
     if (error) throw error
+    return !!data.session
   }
 
   const signInWithGoogle = async () => {

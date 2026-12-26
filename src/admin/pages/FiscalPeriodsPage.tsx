@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid, Btn } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { monthStart, monthEnd } from '../lib/date'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -29,7 +29,7 @@ function Modal({ item, countries, onClose, onSaved }: { item: Partial<FiscalPeri
       if (item?.id) await api.patch(`/fiscal-periods/${item.id}`, { name })
       else          await api.post('/fiscal-periods', { countryId, name, startDate, endDate })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e?.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -89,7 +89,7 @@ export function FiscalPeriodsPage() {
     try {
       await api.patch(`/fiscal-periods/${p.id}`, { status: p.isClosed ? 'open' : 'closed' })
       load()
-    } catch (e: any) { alert(e?.message ?? 'Error') }
+    } catch (e) { alert(errorText(e)) }
     finally { setActing(null) }
   }
 

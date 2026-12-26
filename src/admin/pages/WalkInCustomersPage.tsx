@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { AdminLayout, Btn, SearchInput, StatCard, StatGrid, Table } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { PhoneList, tidyPhones, allPhones } from '../components/PhoneList'
 import { CustomerHistoryPanel, RecordDepositModal } from '../components/CustomerHistory'
 import { StatementModal } from '../components/StatementModal'
@@ -56,7 +56,7 @@ export function CustomerModal({ initial, onClose, onSave }: { initial?: WalkInCu
         await api.post('/walk-in-customers', body)
       }
       onSave(); onClose()
-    } catch (e: any) { setErr(e.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -214,7 +214,7 @@ function PortalAccountSection({ customerId, account, defaultEmail, onChanged }: 
           <div style={{ border: '1px solid #E2E8F0', borderRadius: 8, padding: 12 }}>
             <div style={{ fontSize: 12, color: '#64748B', marginBottom: 8 }}>Gives this customer a login to the same dashboard (orders, addresses, TRN, invoices, statements).</div>
             <label style={{ display: 'block', marginBottom: 8 }}>{lbl('Login email *')}<input value={email} onChange={e => setEmail(e.target.value)} style={inp} placeholder="customer@email.com" /></label>
-            <label style={{ display: 'block', marginBottom: 8 }}>{lbl('Password (leave blank to auto-generate)')}<input value={password} onChange={e => setPassword(e.target.value)} style={inp} placeholder="min 6 characters" /></label>
+            <label style={{ display: 'block', marginBottom: 8 }}>{lbl('Password (leave blank to auto-generate)')}<input value={password} onChange={e => setPassword(e.target.value)} style={inp} placeholder="min 8 characters" /></label>
             {err && <div style={{ color: '#EF4444', fontSize: 12, marginBottom: 6 }}>{err}</div>}
             <div style={{ display: 'flex', gap: 6 }}>
               <Btn label={busy ? 'Creating…' : 'Create account'} onClick={create} />

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AdminLayout, Btn } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { today, monthStart } from '../lib/date'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -40,8 +40,8 @@ function PLReport({ from, to }: { from: string; to: string }) {
       if (to)   params.set('to', to)
       const r = await api.get<PlData>(`/reports/pl?${params}`)
       setData(r)
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed')
+    } catch (e) {
+      setErr(errorText(e, 'Failed'))
     } finally { setLoad(false) }
   }
 
@@ -115,14 +115,14 @@ function LedgerReport({ from, to }: { from: string; to: string }) {
       const r = await api.get<LedgerData>(`/reports/ledger?${params}`)
       setData(r)
       setExp(new Set(r.accounts.map(a => a.id)))  // expand all by default
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed')
+    } catch (e) {
+      setErr(errorText(e, 'Failed'))
     } finally { setLoad(false) }
   }
 
   const toggle = (id: string) => setExp(prev => {
     const next = new Set(prev)
-    next.has(id) ? next.delete(id) : next.add(id)
+    if (!next.delete(id)) next.add(id)
     return next
   })
 
@@ -202,8 +202,8 @@ function TrialBalanceReport({ from, to }: { from: string; to: string }) {
       if (to)   params.set('to', to)
       const r = await api.get<TbData>(`/reports/trial-balance?${params}`)
       setData(r)
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed')
+    } catch (e) {
+      setErr(errorText(e, 'Failed'))
     } finally { setLoad(false) }
   }
 

@@ -1,212 +1,98 @@
-import type { TemplateMap, PrintOptionGroup } from "./types";
+import type { CanvasShape, ProductTemplate, TemplateZone } from './types'
 
-// ── Shared option groups ──────────────────────────────────────────────────────
+// One entry per kind of product the design tool can open. Sizes are the finished size in mm;
+// buildTemplate() below adjusts them to the size, sides and shape the customer picked.
+interface Base {
+  label: string; width: number; height: number; safety: number
+  sides?: string[]               // sides to start with (default: one, "Front")
+  canvasShape?: CanvasShape
+  cornerRadius?: number
+  fullWrap?: [number, number]    // size used when "Full wrap" is picked
+  bleed?: number
+}
 
-const STOCK_OPTIONS: PrintOptionGroup = {
-  id: "stock",
-  label: "Paper Stock",
-  required: true,
-  type: "radio",
-  defaultChoice: "matte",
-  choices: [
-    { id: "matte",      label: "Matte",      description: "Coated & classic, smooth shine-free finish.",       priceDelta: 0  },
-    { id: "glossy",     label: "Glossy",     description: "Sleek & shiny with a light-catching front.",        priceDelta: 7  },
-    { id: "pearl",      label: "Pearl",      description: "A shimmering stock with a soft glow.",             priceDelta: 55 },
-    { id: "soft_touch", label: "Soft Touch", description: "Unique matte finish — textured like fine sand.",    priceDelta: 55 },
-    { id: "kraft",      label: "Kraft",      description: "Light brown, 80% post-consumer recycled paper.",   priceDelta: 55 },
-  ],
-};
+const CARD = { width: 90, height: 54, safety: 3, sides: ['Front', 'Back'] }
 
-const FINISH_OPTIONS: PrintOptionGroup = {
-  id: "finish",
-  label: "Finish",
-  required: false,
-  type: "radio",
-  defaultChoice: "none",
-  choices: [
-    { id: "none",           label: "None",           description: "Standard print finish.",                            priceDelta: 0  },
-    { id: "foil_accent",    label: "Foil Accent",    description: "Shimmering foil makes your design eye-catching.",   priceDelta: 48 },
-    { id: "embossed_gloss", label: "Embossed Gloss", description: "Raised, glossy finish on text and images.",        priceDelta: 48 },
-  ],
-};
+export const TEMPLATES: Record<string, Base> = {
+  business_card:         { ...CARD, label: 'Business Card' },
+  business_card_rounded: { ...CARD, label: 'Business Card (rounded corners)', canvasShape: 'rounded', cornerRadius: 4 },
+  business_card_square:  { ...CARD, label: 'Business Card (square)', width: 64, height: 64 },
+  business_card_circle:  { ...CARD, label: 'Business Card (circle)', width: 64, height: 64, canvasShape: 'circle' },
+  business_card_oval:    { ...CARD, label: 'Business Card (oval)', canvasShape: 'oval' },
+  letterhead:            { label: 'Letterhead', width: 210, height: 297, safety: 5 },
+  pen:                   { label: 'Pen', width: 55, height: 7, safety: 0.5, bleed: 0, sides: ['Barrel'] },
+  flyer:                 { label: 'Flyer', width: 148, height: 210, safety: 4, sides: ['Front', 'Back'] },
+  brochure:              { label: 'Brochure', width: 297, height: 210, safety: 4, sides: ['Outside', 'Inside'] },
+  envelope:              { label: 'Envelope', width: 220, height: 110, safety: 5, bleed: 0 },
+  presentation_folder:   { label: 'Presentation Folder', width: 220, height: 307, safety: 5, sides: ['Front', 'Back'] },
+  notebook:              { label: 'Notebook Cover', width: 148, height: 210, safety: 5, sides: ['Front', 'Back'] },
+  poster:                { label: 'Poster', width: 297, height: 420, safety: 8 },
+  rollup_banner:         { label: 'Roll-Up Banner', width: 850, height: 2000, safety: 40, bleed: 0 },
+  sticker:               { label: 'Sticker', width: 50, height: 50, safety: 1, bleed: 2 },
+  table_tent:            { label: 'Table Tent', width: 148, height: 210, safety: 4, sides: ['Front', 'Back'] },
+  stamp:                 { label: 'Stamp', width: 58, height: 22, safety: 0.5, bleed: 0, sides: ['Stamp'] },
+  mug:                   { label: 'Mug', width: 80, height: 85, safety: 3, bleed: 0, fullWrap: [200, 85] },
+  tshirt:                { label: 'T-Shirt Print', width: 280, height: 350, safety: 5, bleed: 0 },
+  tote_bag:              { label: 'Tote Bag Print', width: 250, height: 280, safety: 5, bleed: 0 },
+  cap:                   { label: 'Cap Front', width: 110, height: 55, safety: 3, bleed: 0 },
+  lanyard:               { label: 'Lanyard (repeating pattern)', width: 200, height: 20, safety: 1, bleed: 0 },
+}
 
-const THICKNESS_OPTIONS: PrintOptionGroup = {
-  id: "thickness",
-  label: "Paper Thickness",
-  required: true,
-  type: "radio",
-  defaultChoice: "standard",
-  choices: [
-    { id: "standard",     label: "Standard",     description: "A traditional business card paper.",              priceDelta: 0  },
-    { id: "premium",      label: "Premium",      description: "Sturdy, high-quality look and feel.",             priceDelta: 15, tag: "Recommended" },
-    { id: "premium_plus", label: "Premium Plus", description: "A noticeably thicker, heavier paper.",            priceDelta: 33 },
-  ],
-};
+const PAPER: Record<string, [number, number]> = {
+  A0: [841, 1189], A1: [594, 841], A2: [420, 594], A3: [297, 420], A4: [210, 297], A5: [148, 210], A6: [105, 148],
+  DL: [99, 210], LETTER: [216, 279],
+}
 
-// ── Templates ─────────────────────────────────────────────────────────────────
+// "Size: Standard (85×55mm)", "Size: A5 Half Page", "Size: 85×200cm", "Size: 50mm" → mm
+function sizeOf(value: string): [number, number] | null {
+  const dims = value.match(/(\d+(?:\.\d+)?)\s*[×x*]\s*(\d+(?:\.\d+)?)(?!\s*[×x*]\s*\d)\s*(mm|cm)/i)
+  if (dims) { const k = dims[3].toLowerCase() === 'cm' ? 10 : 1; return [Number(dims[1]) * k, Number(dims[2]) * k] }
+  const paper = value.match(/\b(A[0-6]|DL|Letter)\b/i)
+  if (paper) return PAPER[paper[1].toUpperCase()]
+  const one = value.match(/(\d+(?:\.\d+)?)\s*(mm|cm)/i)
+  if (one) { const n = Number(one[1]) * (one[2].toLowerCase() === 'cm' ? 10 : 1); return [n, n] }
+  return null
+}
 
-export const TEMPLATES: TemplateMap = {
+const MAX_PIXELS = 16e6      // some phones refuse to make a bigger picture
+const zoneId = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_')
 
-  // ── Standard business card (square corners) ───────────────────────────────
-  business_card: {
-    label: "Business Card — Standard",
-    shape: "flat",
-    canvasShape: "rectangle",
-    unit: "mm",
-    dpi: 300,
-    basePrice: 36,
-    quantities: [50, 100, 250, 500, 1000],
-    zones: [
-      { id: "front", label: "Front", width: 90, height: 54, bleed: 3, safety: 3 },
-      { id: "back",  label: "Back",  width: 90, height: 54, bleed: 3, safety: 3 },
-    ],
-    printOptions: [
-      THICKNESS_OPTIONS,
-      STOCK_OPTIONS,
-      FINISH_OPTIONS,
-      {
-        id: "corners",
-        label: "Corners",
-        required: true,
-        type: "radio",
-        defaultChoice: "standard",
-        choices: [
-          { id: "standard", label: "Standard", description: "Traditional square corners for a crisp, clean look.", priceDelta: 0  },
-          { id: "rounded",  label: "Rounded",  description: "Quarter-inch rounded corners for a modern touch.",   priceDelta: 26 },
-        ],
-      },
-    ],
-  },
+// options: the customer's choices as "Field: value" labels
+export function buildTemplate(key: string, options: string[] = []): ProductTemplate {
+  const base = TEMPLATES[key] ?? TEMPLATES.business_card
+  let { width, height, canvasShape = 'rectangle' as CanvasShape } = base
+  let sides = base.sides ?? ['Front']
+  const back = sides[1] ?? 'Back'
+  let folds = key === 'brochure' ? 2 : 0
 
-  // ── Rounded corners ───────────────────────────────────────────────────────
-  business_card_rounded: {
-    label: "Business Card — Rounded Corners",
-    shape: "flat",
-    canvasShape: "rounded",
-    cornerRadius: 4, // mm
-    unit: "mm",
-    dpi: 300,
-    basePrice: 59,
-    quantities: [50, 100, 250, 500, 1000],
-    zones: [
-      { id: "front", label: "Front", width: 90, height: 54, bleed: 3, safety: 3 },
-      { id: "back",  label: "Back",  width: 90, height: 54, bleed: 3, safety: 3 },
-    ],
-    printOptions: [
-      THICKNESS_OPTIONS,
-      STOCK_OPTIONS,
-      FINISH_OPTIONS,
-    ],
-  },
+  for (const option of options) {
+    const at = option.indexOf(':')
+    const field = option.slice(0, at).toLowerCase(), value = option.slice(at + 1).trim()
+    if (at < 0) continue
+    if (/size|dimension/.test(field)) {
+      const size = sizeOf(value)
+      if (size) [width, height] = (size[0] > size[1]) === (width > height) ? size : [size[1], size[0]]
+    } else if (/width/.test(field) && key === 'lanyard') height = sizeOf(value)?.[1] ?? height
+    else if (/shape/.test(field)) {
+      if (/circle|round/i.test(value)) canvasShape = 'circle'
+      else if (/oval/i.test(value)) canvasShape = 'oval'
+      else if (/rectangle/i.test(value) && width === height) height = Math.round(width * 2 / 3)
+    } else if (/corner/.test(field) && /round/i.test(value)) canvasShape = 'rounded'
+    else if (/fold/.test(field)) folds = /bi-?fold/i.test(value) ? 1 : 2
+    else if (/side|location|area|wrap/.test(field)) {
+      if (/full wrap/i.test(value) && base.fullWrap) [width, height] = base.fullWrap
+      else if (/chest/i.test(value)) { [width, height] = [100, 100]; sides = ['Left chest'] }
+      else if (/double|both|two|&|full wrap/i.test(value)) sides = [sides[0], back]
+      else if (/^back/i.test(value)) sides = [back]
+      else if (/single|one|only/i.test(value)) sides = [sides[0]]
+    }
+  }
 
-  // ── Square ────────────────────────────────────────────────────────────────
-  business_card_square: {
-    label: "Business Card — Square",
-    shape: "flat",
-    canvasShape: "rectangle",
-    unit: "mm",
-    dpi: 300,
-    basePrice: 68,
-    quantities: [50, 100, 250, 500, 1000],
-    zones: [
-      { id: "front", label: "Front", width: 64, height: 64, bleed: 3, safety: 3 },
-      { id: "back",  label: "Back",  width: 64, height: 64, bleed: 3, safety: 3 },
-    ],
-    printOptions: [
-      THICKNESS_OPTIONS,
-      STOCK_OPTIONS,
-      FINISH_OPTIONS,
-      {
-        id: "corners",
-        label: "Corners",
-        required: true,
-        type: "radio",
-        defaultChoice: "standard",
-        choices: [
-          { id: "standard", label: "Standard", description: "Traditional square corners.",    priceDelta: 0  },
-          { id: "rounded",  label: "Rounded",  description: "Softly rounded corners.",        priceDelta: 26 },
-        ],
-      },
-    ],
-  },
-
-  // ── Circle ────────────────────────────────────────────────────────────────
-  business_card_circle: {
-    label: "Business Card — Circle",
-    shape: "flat",
-    canvasShape: "circle",
-    unit: "mm",
-    dpi: 300,
-    basePrice: 99,
-    quantities: [50, 100, 250, 500],
-    zones: [
-      { id: "front", label: "Front", width: 64, height: 64, bleed: 3, safety: 3 },
-      { id: "back",  label: "Back",  width: 64, height: 64, bleed: 3, safety: 3 },
-    ],
-    printOptions: [
-      THICKNESS_OPTIONS,
-      STOCK_OPTIONS,
-      FINISH_OPTIONS,
-    ],
-  },
-
-  // ── Oval ──────────────────────────────────────────────────────────────────
-  business_card_oval: {
-    label: "Business Card — Oval",
-    shape: "flat",
-    canvasShape: "oval",
-    unit: "mm",
-    dpi: 300,
-    basePrice: 99,
-    quantities: [50, 100, 250, 500],
-    zones: [
-      { id: "front", label: "Front", width: 90, height: 54, bleed: 3, safety: 3 },
-      { id: "back",  label: "Back",  width: 90, height: 54, bleed: 3, safety: 3 },
-    ],
-    printOptions: [
-      THICKNESS_OPTIONS,
-      STOCK_OPTIONS,
-      FINISH_OPTIONS,
-    ],
-  },
-
-  // ── Letterhead (A4) ──────────────────────────────────────────────────────
-  letterhead: {
-    label: "Letterhead (A4)",
-    shape: "flat",
-    canvasShape: "rectangle",
-    unit: "mm",
-    dpi: 300,
-    basePrice: 89,
-    quantities: [50, 100, 250, 500, 1000],
-    zones: [
-      { id: "front", label: "Front", width: 210, height: 297, bleed: 3, safety: 5 },
-    ],
-    printOptions: [
-      THICKNESS_OPTIONS,
-      STOCK_OPTIONS,
-      {
-        id: "color_mode",
-        label: "Color Mode",
-        required: true,
-        type: "radio",
-        defaultChoice: "full_color",
-        choices: [
-          { id: "full_color",  label: "Full Color",   description: "Vibrant CMYK print across the full page.",       priceDelta: 0  },
-          { id: "single_spot", label: "Single Spot Color", description: "One PMS color — ideal for logo-only headers.", priceDelta: -20 },
-        ],
-      },
-      {
-        id: "sides",
-        label: "Printing Sides",
-        required: true,
-        type: "radio",
-        defaultChoice: "single",
-        choices: [
-          { id: "single", label: "Single-sided", description: "Printed on one side only.",   priceDelta: 0  },
-          { id: "double", label: "Double-sided", description: "Printed on both sides.",       priceDelta: 35 },
-        ],
-      },
-    ],
-  },
-};
+  const bleed = base.bleed ?? 3, longest = Math.max(width, height)
+  const zones: TemplateZone[] = sides.map(label => ({ id: zoneId(label), label, width, height, bleed, safety: base.safety }))
+  return {
+    label: base.label, canvasShape, cornerRadius: base.cornerRadius ?? 4, zones, folds,
+    dpi: Math.min(300, Math.floor(25.4 * Math.sqrt(MAX_PIXELS / (width * height)))),
+    pxPerMm: Math.min(1200, Math.max(480, longest * 4)) / longest,
+  }
+}

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useCart } from '../../context/CartContext'
-import { supabase } from '../../lib/supabase'
+import { LOCAL_AUTH, ownPassword, supabase } from '../../lib/supabase'
 import {
-  fetchCustomerProfile, updateCustomerProfile, fetchCustomerOrders,
+  accountEmails, errorText, fetchCustomerProfile, updateCustomerProfile, fetchCustomerOrders,
   addCustomerAddress, updateCustomerAddress, deleteCustomerAddress,
   portal, type CustomerProfile, type CustomerAddress, type AddressInput, type CustomerOrder, type PortalWhoami, type PortalBalance,
 } from '../../lib/api'
@@ -101,7 +101,7 @@ export function AccountPage() {
             : tab === 'team' && me ? <TeamTab token={token!} me={me} />
             : tab === 'orders'    ? <OrdersTab orders={orders} />
             : tab === 'addresses' && profile ? <AddressesTab token={token!} profile={profile} onChange={setProfile} />
-            : tab === 'profile'   && profile ? <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 20 }}><ProfileTab token={token!} profile={profile} onSaved={setProfile} /><PasswordTab /></div>
+            : tab === 'profile'   && profile ? <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 20 }}><EmailStatus token={token!} profile={profile} /><ProfileTab token={token!} profile={profile} onSaved={setProfile} /><PasswordTab token={token!} /></div>
             : null}
         </main>
       </div>
@@ -303,25 +303,46 @@ function AddressesTab({ token, profile, onChange }: { token: string; profile: Cu
   )
 }
 
-function PasswordTab() {
+function EmailStatus({ token, profile }: { token: string; profile: CustomerProfile }) {
+  const [available, setAvailable] = useState(false)
+  const [msg, setMsg] = useState('')
+  useEffect(() => { if (LOCAL_AUTH) accountEmails.options().then(o => setAvailable(o.resetByEmail)).catch(() => {}) }, [])
+  if (!available || profile.emailVerifiedAt) return null
+  const send = async () => { try { setMsg((await accountEmails.resend(token)).message) } catch (e) { setMsg(errorText(e)) } }
+  return <div style={{ ...card, borderColor: '#FDE68A', background: '#FFFBEB', fontSize: 14, color: '#92400E' }}>
+    {msg || <>Your email address is not confirmed yet. <button onClick={send} style={{ border: 'none', background: 'none', padding: 0, color: '#1D4ED8', fontWeight: 700, cursor: 'pointer', fontSize: 14 }}>Send me the link</button></>}
+  </div>
+}
+
+function PasswordTab({ token }: { token: string }) {
+  const { signOut } = useAuth()
+  // Accounts kept on our own server ask for the current password; Supabase ones don't
+  const [own] = useState(ownPassword)
+  const [current, setCurrent] = useState('')
   const [pw, setPw] = useState('')
   const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
 
   const save = async () => {
-    if (pw.length < 6) return setMsg('Password must be at least 6 characters')
+    if (pw.length < 8) return setMsg('Password must be at least 8 characters')
     if (pw !== confirm) return setMsg('Passwords do not match')
     setBusy(true); setMsg('')
-    const { error } = await supabase.auth.updateUser({ password: pw })
-    setBusy(false)
-    if (error) return setMsg(error.message)
-    setPw(''); setConfirm(''); setMsg('Password updated ✓')
+    try {
+      if (own) {
+        const { message } = await accountEmails.changePassword(token, current, pw)
+        alert(message); await signOut(); return
+      }
+      const { error } = await supabase.auth.updateUser({ password: pw })
+      if (error) throw error
+      setPw(''); setConfirm(''); setMsg('Password updated ✓')
+    } catch (e) { setMsg(errorText(e)) } finally { setBusy(false) }
   }
 
   return (
     <div style={card}>
-      <label style={{ display: 'block', marginBottom: 14 }}><span style={label}>New password</span><input type="password" style={input} value={pw} onChange={e => setPw(e.target.value)} /></label>
+      {own && <label style={{ display: 'block', marginBottom: 14 }}><span style={label}>Current password</span><input type="password" autoComplete="current-password" style={input} value={current} onChange={e => setCurrent(e.target.value)} /></label>}
+      <label style={{ display: 'block', marginBottom: 14 }}><span style={label}>New password (8 characters or more)</span><input type="password" autoComplete="new-password" style={input} value={pw} onChange={e => setPw(e.target.value)} /></label>
       <label style={{ display: 'block', marginBottom: 18 }}><span style={label}>Confirm new password</span><input type="password" style={input} value={confirm} onChange={e => setConfirm(e.target.value)} /></label>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
         <button style={btn()} onClick={save} disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button>

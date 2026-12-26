@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid, Btn } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -31,7 +31,7 @@ function Modal({ item, employees, onClose, onSaved }: { item: Partial<ExpenseCla
       if (item?.id) await api.patch(`/expenses/${item.id}`, { amount: Number(amount), category: category || null, description: description || null })
       else          await api.post('/expenses', { employeeId, amount: Number(amount), category: category || null, description: description || null })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e?.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -91,7 +91,7 @@ export function ExpenseClaimsPage() {
   const action = async (id: string, endpoint: string) => {
     setActing(id)
     try { await api.post(`/expenses/${id}/${endpoint}`, {}); load() }
-    catch (e: any) { alert(e?.message ?? 'Error') }
+    catch (e) { alert(errorText(e)) }
     finally { setActing(null) }
   }
 

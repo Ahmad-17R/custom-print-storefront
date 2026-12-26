@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { Btn } from './AdminLayout'
 import { printInvoiceById } from '../lib/invoicePrint'
 import { allPhones } from './PhoneList'
@@ -226,7 +226,7 @@ export function RecordDepositModal({ customerId, customerName, onClose, onSaved 
         amount: amt, method, note,
       })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 

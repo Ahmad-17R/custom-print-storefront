@@ -3,8 +3,9 @@ import { AdminLayout, Btn } from '../components/AdminLayout'
 import {
   getStorefrontSettings, saveStorefrontSettings, uploadStorefrontImage,
   fetchCatalog, catalogImageUrl,
-  type StorefrontSettings, type StorefrontLink, type CatalogProduct,
+  type InfoPageKey, type StorefrontSettings, type StorefrontLink, type CatalogProduct,
 } from '../../lib/api'
+import { INFO_TITLES } from '../../customer/lib/infoPages'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -71,19 +72,19 @@ function ImageUploader({ url, onChange, height = 120 }: { url: string; onChange:
 }
 
 // Editor for a list of {title,image,href} tiles (collections & must-haves).
-function LinkListEditor({ items, onChange }: { items: StorefrontLink[]; onChange: (items: StorefrontLink[]) => void }) {
+function LinkListEditor({ items, onChange, empty, links = true }: { items: StorefrontLink[]; onChange: (items: StorefrontLink[]) => void; empty?: string; links?: boolean }) {
   const update = (i: number, patch: Partial<StorefrontLink>) => onChange(items.map((it, idx) => idx === i ? { ...it, ...patch } : it))
   const remove = (i: number) => onChange(items.filter((_, idx) => idx !== i))
   const add = () => onChange([...items, { title: '', image: '', href: '/catalog' }])
   return (
     <div>
-      {items.length === 0 && <p style={{ fontSize: 12, color: '#94A3B8', margin: '0 0 12px' }}>No custom tiles — the storefront shows its built-in defaults. Add tiles below to override.</p>}
+      {items.length === 0 && <p style={{ fontSize: 12, color: '#94A3B8', margin: '0 0 12px' }}>{empty ?? 'No custom tiles: the shop shows its built-in ones. Add tiles below to replace them.'}</p>}
       {items.map((it, i) => (
         <div key={i} style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: 14, padding: 14, border: '1px solid #F1F5F9', borderRadius: 10, marginBottom: 12 }}>
           <ImageUploader url={it.image} onChange={url => update(i, { image: url })} height={80} />
           <div>
             <Field label="Title" value={it.title} onChange={v => update(i, { title: v })} placeholder="e.g. Corporate gifting" />
-            <Field label="Links to (path)" value={it.href} onChange={v => update(i, { href: v })} placeholder="/catalog?category=Apparel & Gifts" />
+            {links && <Field label="Links to (path)" value={it.href} onChange={v => update(i, { href: v })} placeholder="/catalog?category=Apparel & Gifts" />}
             <button type="button" onClick={() => remove(i)} style={{ background: 'transparent', border: 'none', color: '#EF4444', fontSize: 12, cursor: 'pointer', fontFamily: FONT }}>Remove tile</button>
           </div>
         </div>
@@ -140,12 +141,12 @@ export function StorefrontSettingsPage() {
           <Field label="Text" value={s.announcement.text} onChange={v => set('announcement', { text: v })} />
         </Card>
 
-        <Card title="Promo banner" desc="The dark banner with your current offer / discount code.">
+        <Card title="Promo banner" desc="The dark banner with your current offer. Checkout has no box for a code yet, so only show an offer your team gives by hand.">
           <Toggle label="Show promo banner" checked={s.promo.enabled} onChange={v => set('promo', { enabled: v })} />
-          <Field label="Message" value={s.promo.text} onChange={v => set('promo', { text: v })} placeholder="Buy More, Save More: AED 220 off…" />
+          <Field label="Message" value={s.promo.text} onChange={v => set('promo', { text: v })} placeholder="10% off all banners this month" />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <Field label="Discount code" value={s.promo.code} onChange={v => set('promo', { code: v })} placeholder="MPW30" />
-            <Field label="Detail (e.g. expiry)" value={s.promo.detail} onChange={v => set('promo', { detail: v })} placeholder="Ends Aug 31" />
+            <Field label="Code (optional)" value={s.promo.code} onChange={v => set('promo', { code: v })} />
+            <Field label="Detail (e.g. expiry)" value={s.promo.detail} onChange={v => set('promo', { detail: v })} placeholder="Ends 31 January" />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <Field label="Button label" value={s.promo.ctaLabel} onChange={v => set('promo', { ctaLabel: v })} placeholder="Save now" />
@@ -207,7 +208,7 @@ export function StorefrontSettingsPage() {
           <Field label="Feature chips (comma-separated)" value={s.webBanner.features.join(', ')} onChange={v => set('webBanner', { features: v.split(',').map(x => x.trim()).filter(Boolean) })} placeholder="Business websites, Online stores, Hosting & domains" />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <Field label="Main button label" value={s.webBanner.ctaLabel} onChange={v => set('webBanner', { ctaLabel: v })} />
-            <Field label="Main button links to (blank = dial phone)" value={s.webBanner.ctaHref} onChange={v => set('webBanner', { ctaHref: v })} placeholder="/catalog or leave blank" />
+            <Field label="Main button links to (blank = consultation booking)" value={s.webBanner.ctaHref} onChange={v => set('webBanner', { ctaHref: v })} placeholder="/contact?type=consultation" />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <Field label="Secondary button label" value={s.webBanner.secondaryLabel} onChange={v => set('webBanner', { secondaryLabel: v })} />
@@ -217,11 +218,33 @@ export function StorefrontSettingsPage() {
 
         <Card title="Other sections">
           <Toggle label="Show 'Tools to help build your business'" checked={s.tools.enabled} onChange={v => set('tools', { enabled: v })} />
-          <Toggle label="Show the Instagram / made-by-you gallery" checked={s.gallery.enabled} onChange={v => set('gallery', { enabled: v })} />
+        </Card>
+
+        <Card title="Made by you" desc="Photos of real customer work. Ask the customer before you show it.">
+          <Toggle label="Show this section" checked={s.gallery.enabled} onChange={v => set('gallery', { enabled: v })} />
+          <LinkListEditor items={s.gallery.items} onChange={items => set('gallery', { items })} links={false} empty="No photos yet, so the section is hidden." />
         </Card>
 
         <Card title="Contact">
-          <Field label="Phone number" value={s.contact.phone} onChange={v => set('contact', { phone: v })} placeholder="+971 4 000 0000" />
+          <p style={{ margin: 0, fontSize: 12.5, color: '#64748B', fontFamily: FONT, lineHeight: 1.6 }}>Shown on the home page and the contact page. Empty phone, email and address use Company Settings; what is empty there too is not shown.</p>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <Field label="Phone number" value={s.contact.phone} onChange={v => set('contact', { phone: v })} placeholder="+971 4 XXX XXXX" />
+            <Field label="WhatsApp number" value={s.contact.whatsapp} onChange={v => set('contact', { whatsapp: v })} placeholder="+971 5X XXX XXXX" />
+          </div>
+          <Field label="Email" value={s.contact.email} onChange={v => set('contact', { email: v })} />
+          <Field label="Address" value={s.contact.address} onChange={v => set('contact', { address: v })} textarea />
+          <Field label="Opening hours" value={s.contact.hours} onChange={v => set('contact', { hours: v })} placeholder="Monday to Friday, 9:00 to 18:00" />
+        </Card>
+
+        <Card title="Social media" desc="Full address, starting with https://. Empty: no icon.">
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <Field label="Instagram" value={s.social.instagram} onChange={v => set('social', { instagram: v })} placeholder="https://www.instagram.com/…" />
+            <Field label="LinkedIn" value={s.social.linkedin} onChange={v => set('social', { linkedin: v })} placeholder="https://www.linkedin.com/company/…" />
+          </div>
+        </Card>
+
+        <Card title="Shop pages" desc="Your own texts. A page and its links appear in the shop once it has text. Card providers ask for the terms, privacy and refund pages.">
+          {(Object.keys(INFO_TITLES) as InfoPageKey[]).map(k => <Field key={k} label={INFO_TITLES[k]} value={s.pages[k]} onChange={v => set('pages', { [k]: v })} textarea />)}
         </Card>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginBottom: 40 }}>

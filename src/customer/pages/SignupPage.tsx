@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
+import { LOCAL_AUTH } from '../../lib/supabase'
+import { useInfoPages } from '../lib/infoPages'
 
 function GoogleLogo() {
   return (
@@ -47,7 +49,7 @@ function passwordStrength(pw: string): { score: number; label: string; color: st
 
 function friendlyError(message: string): string {
   if (message.includes('User already registered'))   return 'An account with this email already exists. Try signing in.'
-  if (message.includes('Password should be'))        return 'Password must be at least 6 characters.'
+  if (message.includes('Password should be'))        return 'Use a longer password: at least 8 characters.'
   if (message.includes('Unable to validate'))        return 'Please enter a valid email address.'
   if (message.includes('Network'))                   return 'Network error. Check your connection and try again.'
   return message || 'Something went wrong. Please try again.'
@@ -90,40 +92,13 @@ function AuthSidebar() {
           Start designing<br /><span style={{ color: '#1D4ED8' }}>for free.</span>
         </h2>
         <p style={{ color: '#64748B', fontSize: 15, fontFamily: 'system-ui, sans-serif', lineHeight: 1.6, margin: '0 0 40px' }}>
-          Join 10,000+ UAE businesses that trust MyPrintingWorld for their print needs.
+          Save your designs, reorder in a few clicks and follow every order from proof to delivery.
         </p>
 
-        {/* Social proof */}
-        <div style={{
-          backgroundColor: 'rgba(255,255,255,0.04)', borderRadius: 12,
-          border: '1px solid rgba(255,255,255,0.07)', padding: '20px 20px 16px',
-        }}>
-          <div style={{ display: 'flex', gap: 0, marginBottom: 10 }}>
-            {['#1D4ED8', '#0369A1', '#7C3AED', '#047857', '#B45309'].map((c, i) => (
-              <div key={i} style={{
-                width: 28, height: 28, borderRadius: '50%', backgroundColor: c,
-                border: '2px solid #0F172A', marginLeft: i === 0 ? 0 : -8, flexShrink: 0,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 10, color: 'white', fontWeight: 700,
-              }}>
-                {['A', 'M', 'F', 'S', 'K'][i]}
-              </div>
-            ))}
-            <span style={{ marginLeft: 12, fontSize: 13, color: '#A8A29E', fontFamily: 'system-ui, sans-serif', alignSelf: 'center' }}>
-              +9,990 businesses
-            </span>
-          </div>
-          <div style={{ display: 'flex', gap: 2, marginBottom: 8 }}>
-            {[1,2,3,4,5].map(n => (
-              <svg key={n} width="14" height="14" viewBox="0 0 14 14" fill="#3B82F6"><path d="M7 1l1.5 3.5L12 5l-2.5 2.5.5 3.5L7 9.5 4 11l.5-3.5L2 5l3.5-.5z"/></svg>
-            ))}
-          </div>
-          <p style={{ color: '#64748B', fontSize: 13, fontFamily: 'system-ui, sans-serif', margin: 0, lineHeight: 1.5, fontStyle: 'italic' }}>
-            "MyPrintingWorld's online editor saved us hours. Our business cards looked exactly as designed."
-          </p>
-          <p style={{ color: '#57534E', fontSize: 12, fontFamily: 'system-ui, sans-serif', margin: '8px 0 0' }}>
-            — Fatima A., Dubai
-          </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {['Browser-based design editor', 'Approve your proof before we print', 'Invoices and reorders in one place'].map(t => (
+            <div key={t} style={{ display: 'flex', gap: 12, color: '#CBD5E1', fontSize: 14, fontFamily: 'system-ui, sans-serif', lineHeight: 1.5 }}><span aria-hidden="true" style={{ color: '#3B82F6' }}>✓</span>{t}</div>
+          ))}
         </div>
       </div>
     </div>
@@ -142,8 +117,12 @@ export function SignupPage() {
   const [password, setPassword] = useState('')
   const [showPw, setShowPw] = useState(false)
   const [agreed, setAgreed] = useState(false)
+  // Asked only when the shop has written its terms or privacy policy
+  const rules = useInfoPages().links('terms', 'privacy')
+  const accepted = agreed || !rules.length
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [confirmSent, setConfirmSent] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
   const [appleLoading, setAppleLoading] = useState(false)
 
@@ -151,12 +130,13 @@ export function SignupPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!agreed) { setError('Please accept the terms to continue.'); return }
+    if (!accepted) { setError('Please accept the terms to continue.'); return }
+    if (password.length < 8) { setError('Use a password with at least 8 characters.'); return }
     setError('')
     setLoading(true)
     try {
-      await signUp(name.trim(), email, password)
-      navigate(from, { replace: true })
+      if (await signUp(name.trim(), email, password)) navigate(from, { replace: true })
+      else setConfirmSent(true)
     } catch (err: unknown) {
       setError(friendlyError((err as Error).message ?? ''))
     } finally {
@@ -229,6 +209,7 @@ export function SignupPage() {
             Free forever. No credit card required.
           </p>
 
+          {confirmSent && <div role="status" style={{ background: '#F0FDF4', color: '#166534', borderRadius: 12, padding: '12px 14px', marginBottom: 20, fontSize: 14, lineHeight: 1.6 }}>Almost done: open the link we sent to {email}, then <Link to="/login">sign in</Link>.</div>}
           {error && (
             <div style={{
               backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 12,
@@ -243,6 +224,8 @@ export function SignupPage() {
             </div>
           )}
 
+          {/* Google and Apple sign-in come from Supabase */}
+          {!LOCAL_AUTH && <>
           {/* Social buttons */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 20 }}>
             <button
@@ -286,6 +269,7 @@ export function SignupPage() {
             <span style={{ fontSize: 13, color: '#A8A29E', fontFamily: 'system-ui, sans-serif' }}>or with email</span>
             <div style={{ flex: 1, height: 1, backgroundColor: '#E2E8F0' }} />
           </div>
+          </>}
 
           {/* Form */}
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -359,28 +343,26 @@ export function SignupPage() {
             </div>
 
             {/* Terms */}
-            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+            {rules.length > 0 && <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
               <input
                 type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)}
                 style={{ marginTop: 2, accentColor: '#1D4ED8', flexShrink: 0, width: 16, height: 16, cursor: 'pointer' }}
               />
               <span style={{ fontSize: 13, color: '#64748B', fontFamily: 'system-ui, sans-serif', lineHeight: 1.5 }}>
                 I agree to the{' '}
-                <a href="#" style={{ color: '#1D4ED8', textDecoration: 'none', fontWeight: 600 }}>Terms of Service</a>
-                {' '}and{' '}
-                <a href="#" style={{ color: '#1D4ED8', textDecoration: 'none', fontWeight: 600 }}>Privacy Policy</a>
+                {rules.map((l, n) => <span key={l.href}>{n > 0 && ' and '}<a href={l.href} target="_blank" rel="noreferrer" style={{ color: '#1D4ED8', textDecoration: 'none', fontWeight: 600 }}>{l.label}</a></span>)}
               </span>
-            </label>
+            </label>}
 
             <button
-              type="submit" disabled={loading || googleLoading || !agreed}
+              type="submit" disabled={loading || googleLoading || !accepted}
               className="stor-btn-primary"
               style={{
-                width: '100%', backgroundColor: !agreed ? '#E2E8F0' : '#1D4ED8',
-                color: !agreed ? '#A8A29E' : 'white',
+                width: '100%', backgroundColor: !accepted ? '#E2E8F0' : '#1D4ED8',
+                color: !accepted ? '#A8A29E' : 'white',
                 border: 'none', borderRadius: 12, padding: '13px 16px',
                 fontSize: 15, fontWeight: 700,
-                cursor: loading || !agreed ? 'not-allowed' : 'pointer',
+                cursor: loading || !accepted ? 'not-allowed' : 'pointer',
                 fontFamily: "'Poppins', system-ui, sans-serif",
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
                 opacity: loading ? 0.75 : 1, marginTop: 4,

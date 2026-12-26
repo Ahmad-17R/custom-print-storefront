@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, Btn, SearchInput, Badge, StatCard, StatGrid } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 
 const FONT = "'Poppins', system-ui, sans-serif"
 const DARK = '#0F172A'
@@ -28,13 +28,13 @@ function NewAdvanceModal({ employees, onClose, onSaved }: { employees: Employee[
 
   const submit = async () => {
     if (!employeeId)         { setErr('Select an employee'); return }
-    if (!Number(amount) > 0) { setErr('Enter a valid amount'); return }
+    if (!(Number(amount) > 0)) { setErr('Enter a valid amount'); return }
     setSaving(true)
     try {
       await api.post('/advances', { employeeId, amount: Number(amount), reason: reason.trim() || null })
       onSaved(); onClose()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed')
+    } catch (e) {
+      setErr(errorText(e, 'Failed'))
     } finally { setSaving(false) }
   }
 
@@ -99,7 +99,7 @@ export function EmployeeAdvancesPage() {
     finally { setActing(null) }
   }
 
-  const fmt = (v: any) => `AED ${Number(v).toFixed(2)}`
+  const fmt = (v: string | number) => `AED ${Number(v).toFixed(2)}`
 
   const filtered = data.filter(r =>
     r.employee.name.toLowerCase().includes(q.toLowerCase()) ||

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, SearchInput, Badge, StatCard, StatGrid, Btn } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { today } from '../lib/date'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -64,7 +64,7 @@ function Modal({ item, warehouses, onClose, onSaved }: {
         })
       }
       onSaved(); onClose()
-    } catch (e: any) { setErr(e?.response?.data?.error ?? e?.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 
@@ -175,7 +175,7 @@ function DepreciationPanel({ asset, onClose, onSaved }: {
     try {
       await api.post(`/assets/${asset.id}/depreciate`, { amount: Number(amount), date, notes: notes || null })
       onSaved(); onClose()
-    } catch (e: any) { setErr(e?.response?.data?.error ?? e?.message ?? 'Error') }
+    } catch (e) { setErr(errorText(e)) }
     finally { setSaving(false) }
   }
 

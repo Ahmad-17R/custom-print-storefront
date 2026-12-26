@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AdminLayout, Table, Btn, SearchInput, Badge, StatCard, StatGrid } from '../components/AdminLayout'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { today } from '../lib/date'
 
 const FONT = "'Poppins', system-ui, sans-serif"
@@ -58,8 +58,8 @@ function Modal({ rec, employees, onClose, onSaved }: ModalProps) {
       if (rec) await api.patch(`/attendance/${rec.id}`, body)
       else     await api.post('/attendance', body)
       onSaved(); onClose()
-    } catch (e: any) {
-      setErr(e?.response?.data?.error || e?.message || 'Failed to save')
+    } catch (e) {
+      setErr(errorText(e, 'Failed to save'))
     } finally { setSaving(false) }
   }
 
@@ -111,10 +111,7 @@ export function AttendancePage() {
   const [statusFilter, setFilter] = useState('all')
   const [dateFrom, setFrom]       = useState('')
   const [dateTo, setTo]           = useState('')
-  const [modal, setModal]         = useState<Attendance | null | 'new'>('new' as any)
-
-  // initialise modal to null (not 'new') on mount
-  useEffect(() => { setModal(null as any) }, [])
+  const [modal, setModal]         = useState<Attendance | 'new' | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -172,7 +169,7 @@ export function AttendancePage() {
       actions={
         <div style={{ display: 'flex', gap: 8 }}>
           <SearchInput value={q} onChange={setQ} placeholder="Search employee…" />
-          <Btn label="+ Log Attendance" onClick={() => setModal({} as any)} />
+          <Btn label="+ Log Attendance" onClick={() => setModal('new')} />
         </div>
       }
     >
@@ -205,11 +202,11 @@ export function AttendancePage() {
         </>
       )}
 
-      {modal !== null && (modal as any) !== false && (
+      {modal && (
         <Modal
-          rec={modal && (modal as any).id ? modal as Attendance : null}
+          rec={modal === 'new' ? null : modal}
           employees={employees}
-          onClose={() => setModal(null as any)}
+          onClose={() => setModal(null)}
           onSaved={load}
         />
       )}
