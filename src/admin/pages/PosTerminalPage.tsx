@@ -200,6 +200,9 @@ function ReceiptModal({ order, onClose }: { order: PosOrder; onClose: () => void
 
 // ── Main Terminal ─────────────────────────────────────────────────────────────
 export function PosTerminalPage() {
+  const { can } = useAuth()
+  const [staffDiscount, setStaffDiscount] = useState(false)
+  const mayDiscount = staffDiscount || can('feature.discounts')
   const [session,     setSession]   = useState<Session | null>(null)
   const [products,    setProducts]  = useState<Product[]>([])
   const [cart,        setCart]      = useState<CartItem[]>([])
@@ -220,6 +223,7 @@ export function PosTerminalPage() {
   const [tab,         setTab]       = useState<'sell' | 'orders'>('sell')
 
   useEffect(() => {
+    api.get<{ settings: Record<string, string> }>('/settings').then(r => setStaffDiscount(r.settings?.allowEmployeeDiscount === 'true')).catch(() => {})
     api.get<{ data: Product[] }>('/products?pageSize=500&isActive=true&include=category').then(r => setProducts(r.data))
     api.get<{ data: { id: string; name: string; phone: string | null }[] }>('/walk-in-customers?pageSize=200').then(r => setCustomers(r.data)).catch(() => {})
   }, [])
@@ -417,11 +421,11 @@ export function PosTerminalPage() {
         {/* Totals + Payment */}
         <div style={{ padding: '16px 20px', borderTop: '1px solid #F1F5F9' }}>
           {/* Discount row */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+          {mayDiscount && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
             <span style={{ fontSize: 12, color: '#64748B', whiteSpace: 'nowrap' }}>Discount (AED)</span>
             <input type="number" min={0} step="0.01" value={discountStr} onChange={e => setDiscountStr(e.target.value)} placeholder="0.00"
               style={{ flex: 1, minWidth: 0, width: 0, padding: '5px 8px', border: '1px solid #E2E8F0', borderRadius: 6, fontSize: 13, fontFamily: FONT, outline: 'none', textAlign: 'right', boxSizing: 'border-box' }} />
-          </div>
+          </div>}
 
           {/* Totals */}
           <div style={{ background: '#F8FAFC', borderRadius: 10, padding: '12px 14px', marginBottom: 12 }}>
